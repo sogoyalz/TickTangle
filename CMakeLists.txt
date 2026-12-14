@@ -52,6 +52,9 @@ target_link_libraries(native_timing PRIVATE ticktangle_order_book)
 include(CTest)
 if(BUILD_TESTING)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME placement.baselines
+             COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_placement_baselines.py"
+                     "$<TARGET_FILE:replay_rows>")
     add_test(NAME simulation.deterministic_receipt
              COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_replay_receipt.py"
                      "$<TARGET_FILE:replay_rows>")

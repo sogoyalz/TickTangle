@@ -3,10 +3,12 @@
 
 #include <array>
 #include <charconv>
+#include <fstream>
 #include <iostream>
 #include <locale>
 #include <stdexcept>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace {
@@ -21,12 +23,32 @@ Number positive_integer(std::string_view text) {
     return value;
 }
 
+std::unordered_map<std::string, std::size_t> read_owners(const char* path, std::size_t workers) {
+    std::ifstream input(path);
+    std::unordered_map<std::string, std::size_t> owners;
+    for (std::string line; std::getline(input, line);) {
+        const auto separator = line.find('\t');
+        if (separator == std::string::npos || separator == 0) {
+            throw std::invalid_argument("invalid placement row");
+        }
+        const auto worker_text = std::string_view(line).substr(separator + 1);
+        const auto worker = worker_text == "0" ? 0 : positive_integer<std::size_t>(worker_text);
+        if (worker >= workers || !owners.emplace(line.substr(0, separator), worker).second) {
+            throw std::invalid_argument("invalid placement worker or duplicate symbol");
+        }
+    }
+    if (input.bad() || !input.eof()) {
+        throw std::runtime_error("could not read placement owners");
+    }
+    return owners;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     try {
-        if (argc != 3) {
-            throw std::invalid_argument("usage: replay_rows COST_NS WORKERS < archive.gz");
+        if (argc != 3 && argc != 4) {
+            throw std::invalid_argument("usage: replay_rows COST_NS WORKERS [OWNERS_TSV] < archive.gz");
         }
         const auto cost_ns = positive_integer<std::uint64_t>(argv[1]);
         const auto workers = positive_integer<std::size_t>(argv[2]);
@@ -41,8 +63,17 @@ int main(int argc, char** argv) {
         if (!archive.instruments.empty()) {
             owners.resize(static_cast<std::size_t>(archive.instruments.back().stock_locate) + 1);
         }
+        const bool explicit_map = argc == 4;
+        const auto named_owners = explicit_map ? read_owners(argv[3], workers) :
+                                               std::unordered_map<std::string, std::size_t>{};
+        if (explicit_map && named_owners.size() != archive.instruments.size()) {
+            throw std::invalid_argument("placement must cover exactly the session directory");
+        }
         for (const auto& instrument : archive.instruments) {
-            owners[instrument.stock_locate] = instrument.stock_locate % workers;
+            const auto end = instrument.padded_symbol.find_last_not_of(' ');
+            const auto symbol = instrument.padded_symbol.substr(0, end + 1);
+            owners[instrument.stock_locate] = explicit_map ? named_owners.at(symbol) :
+                                                             instrument.stock_locate % workers;
         }
         const std::vector<std::uint64_t> costs(archive.jobs.size(), cost_ns);
         const auto timings = ticktangle::simulate_fifo(archive.jobs, costs, owners, workers);
@@ -54,8 +85,9 @@ int main(int argc, char** argv) {
                                              "zero_price", "locked_or_crossed", "session_end"};
         static_assert(boundary_names.size() == static_cast<std::size_t>(QuoteBoundary::count));
         constexpr std::array outcomes{"on_time", "intrinsic", "isolation_recoverable"};
-        std::cout << "config\t" << cost_ns << '\t' << workers << "\tlocate_mod_workers"
-                     "\texchange_ns_reject_inversions\tordinal_ties\tfull_session\n";
+        std::cout << "config\t" << cost_ns << '\t' << workers << '\t'
+                  << (explicit_map ? "explicit_symbol_map" : "locate_mod_workers")
+                  << "\texchange_ns_reject_inversions\tordinal_ties\tfull_session\n";
         std::cout << "totals\t" << archive.inventory.total_messages << '\t'
                   << archive.inventory.registered_instruments << '\t' << timings.size() << '\t'
                   << scores.eligible.size() << '\t' << scores.expired << '\t' << scores.censored

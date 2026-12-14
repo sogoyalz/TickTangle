@@ -26,11 +26,11 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build zlib1g-dev clang libclang-rt-dev
+          sudo apt-get install -y ninja-build zlib1g-dev clang libclang-rt-dev python3-numpy
       - name: Configure
         run: >
           cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE=Debug
-          -DCMAKE_CXX_COMPILER=${{ matrix.compiler }}
+          -DCMAKE_CXX_COMPILER=${{ matrix.compiler }} -DPython3_EXECUTABLE=/usr/bin/python3
           -DTICKTANGLE_FUZZ=${{ matrix.fuzz }}
           '-DCMAKE_CXX_FLAGS=-Wall -Wextra -Wpedantic -Werror'
       - name: Build
