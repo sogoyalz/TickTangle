@@ -1,0 +1,105 @@
+#include "ticktangle/lifetime_scores.hpp"
+
+#include <array>
+#include <charconv>
+#include <iostream>
+#include <locale>
+#include <stdexcept>
+#include <string_view>
+#include <vector>
+
+namespace {
+
+template <typename Number>
+Number positive_integer(std::string_view text) {
+    Number value{};
+    const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size() || value == 0) {
+        throw std::invalid_argument("worker count and cost must be positive integers");
+    }
+    return value;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    try {
+        if (argc != 3) {
+            throw std::invalid_argument("usage: replay_rows COST_NS WORKERS < archive.gz");
+        }
+        const auto cost_ns = positive_integer<std::uint64_t>(argv[1]);
+        const auto workers = positive_integer<std::size_t>(argv[2]);
+        if (workers > 65'535) {
+            throw std::invalid_argument("worker count exceeds the stock locate range");
+        }
+
+        std::ios::sync_with_stdio(false);
+        std::cout.imbue(std::locale::classic());
+        const auto archive = ticktangle::derive_archive_quote_lifetimes(std::cin);
+        std::vector<std::size_t> owners;
+        if (!archive.instruments.empty()) {
+            owners.resize(static_cast<std::size_t>(archive.instruments.back().stock_locate) + 1);
+        }
+        for (const auto& instrument : archive.instruments) {
+            owners[instrument.stock_locate] = instrument.stock_locate % workers;
+        }
+        const std::vector<std::uint64_t> costs(archive.jobs.size(), cost_ns);
+        const auto timings = ticktangle::simulate_fifo(archive.jobs, costs, owners, workers);
+        const auto scores = ticktangle::score_lifetimes(archive, timings);
+
+        using ticktangle::QuoteBoundary;
+        constexpr std::array boundary_names{"nontrading", "auction", "missing_side",
+                                             "zero_price", "locked_or_crossed", "session_end"};
+        static_assert(boundary_names.size() == static_cast<std::size_t>(QuoteBoundary::count));
+        std::cout << "config\t" << cost_ns << '\t' << workers << "\tlocate_mod_workers"
+                     "\texchange_ns_reject_inversions\tordinal_ties\tfull_session\n";
+        std::cout << "totals\t" << archive.inventory.total_messages << '\t'
+                  << archive.inventory.registered_instruments << '\t' << timings.size() << '\t'
+                  << scores.eligible.size() << '\t' << scores.expired << '\t' << scores.censored << '\n';
+        for (std::size_t type = 0; type < archive.inventory.messages_by_type.size(); ++type) {
+            if (const auto count = archive.inventory.messages_by_type[type]; count != 0) {
+                std::cout << "message\t" << static_cast<char>(type) << '\t' << count << '\n';
+            }
+        }
+        for (const auto& instrument : archive.instruments) {
+            const auto locate = instrument.stock_locate;
+            std::cout << "owner\t" << locate << '\t' << owners[locate] << '\t'
+                      << instrument.padded_symbol << '\n';
+            for (std::size_t reason = 0; reason < boundary_names.size(); ++reason) {
+                const auto count = instrument.lifetimes.exclusions(static_cast<QuoteBoundary>(reason));
+                if (count != 0) {
+                    std::cout << "exclusion\t" << locate << '\t' << boundary_names[reason]
+                              << '\t' << count << '\n';
+                }
+            }
+            for (const auto& version : instrument.lifetimes.versions()) {
+                std::cout << "version\t" << locate << '\t' << version.barrier.ordinal << '\t'
+                          << version.barrier.time_ns << '\t' << version.prices.bid_ticks << '\t'
+                          << version.prices.ask_ticks << '\t';
+                if (version.successor) {
+                    std::cout << version.successor->ordinal << '\t' << version.successor->time_ns << "\t-\n";
+                } else {
+                    std::cout << "-\t-\t" << boundary_names.at(static_cast<std::size_t>(version.censor.value()))
+                              << '\n';
+                }
+            }
+        }
+        for (const auto& timing : timings) {
+            std::cout << "job\t" << timing.job.ordinal << '\t' << timing.job.stock_locate << '\t'
+                      << static_cast<char>(timing.job.message_type) << '\t' << timing.worker << '\t'
+                      << timing.job.arrival_ns << '\t' << timing.start_ns << '\t' << timing.finish_ns << '\n';
+        }
+        for (const auto& score : scores.eligible) {
+            std::cout << "score\t" << score.stock_locate << '\t' << score.barrier_ordinal << '\t'
+                      << score.successor_ordinal << '\t' << score.lifetime_ns << '\t'
+                      << score.finish_ns << '\t' << score.expired << '\n';
+        }
+        std::cout.flush();
+        if (!std::cout) {
+            throw std::runtime_error("could not write replay rows");
+        }
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

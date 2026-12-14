@@ -1,0 +1,120 @@
+"""Check receipt bytes, digests, and rejection across separate processes."""
+
+import gzip
+import hashlib
+import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+RUNNER = Path(__file__).resolve().parents[2] / "python" / "analysis" / "replay_receipt.py"
+
+
+def frame(message_type, locate, time_ns, fields):
+    header = struct.pack(">cHH", message_type, locate, 0) + time_ns.to_bytes(6, "big")
+    return struct.pack(">H", len(header) + len(fields)) + header + fields
+
+
+def fixture():
+    stock = b"AAPL    "
+
+    def add(time_ns, order, side, price):
+        fields = struct.pack(">QcI8sI", order, side, 10, stock, price)
+        return frame(b"A", 1, time_ns, fields)
+
+    return b"".join([
+        frame(b"S", 0, 0, b"O"),
+        frame(b"R", 1, 0, stock + bytes(20)),
+        frame(b"H", 1, 1, stock + b"T     "),
+        frame(b"S", 0, 1, b"Q"),
+        add(2, 1, b"B", 100),
+        add(2, 2, b"S", 110),
+        add(3, 3, b"B", 101),
+        add(3, 4, b"B", 90),
+        add(6, 5, b"B", 102),
+        frame(b"S", 0, 7, b"C"),
+    ])
+
+
+def run(executable, archive, *, cost=1, workers=2, check=True):
+    return subprocess.run(
+        [sys.executable, "-B", RUNNER, executable, archive, "--cost-ns", str(cost),
+         "--workers", str(workers)],
+        capture_output=True,
+        check=check,
+        timeout=20,
+    )
+
+
+def expected_receipt(compressed):
+    digest = hashlib.sha256(compressed).hexdigest()
+    rows = [
+        "ticktangle_replay_receipt\t1",
+        f"archive_sha256\t{digest}",
+        "config\t1\t2\tlocate_mod_workers\texchange_ns_reject_inversions\tordinal_ties\tfull_session",
+        "totals\t10\t1\t5\t1\t1\t1",
+        "message\tA\t5",
+        "message\tH\t1",
+        "message\tR\t1",
+        "message\tS\t3",
+        "owner\t1\t1\tAAPL    ",
+        "exclusion\t1\tmissing_side\t1",
+        "exclusion\t1\tsession_end\t1",
+        "version\t1\t8\t3\t101\t110\t9\t6\t-",
+        "version\t1\t9\t6\t102\t110\t-\t-\tsession_end",
+        "job\t5\t1\tA\t1\t2\t2\t3",
+        "job\t6\t1\tA\t1\t2\t3\t4",
+        "job\t7\t1\tA\t1\t3\t4\t5",
+        "job\t8\t1\tA\t1\t3\t5\t6",
+        "job\t9\t1\tA\t1\t6\t6\t7",
+        "score\t1\t8\t9\t3\t6\t1",
+    ]
+    content = ("\n".join(rows) + "\n").encode("ascii")
+    return content + f"receipt_sha256\t{hashlib.sha256(content).hexdigest()}\n".encode("ascii")
+
+
+def require(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+
+def main():
+    executable = sys.argv[1]
+    with tempfile.TemporaryDirectory() as temporary:
+        directory = Path(temporary)
+        archive = directory / "session.gz"
+        copy = directory / "renamed.gz"
+        compressed = gzip.compress(fixture(), mtime=0)
+        archive.write_bytes(compressed)
+        copy.write_bytes(compressed)
+
+        first = run(executable, archive).stdout
+        require(first == run(executable, copy).stdout, "repeat changed canonical bytes")
+        require(first == expected_receipt(compressed), f"receipt disagrees with hand ledger\n{first!r}")
+        changed_cost = run(executable, archive, cost=2).stdout
+        require(first.splitlines()[-1] != changed_cost.splitlines()[-1],
+                "service cost did not affect receipt digest")
+        changed_owner = run(executable, archive, workers=1).stdout
+        require(first.splitlines()[-1] != changed_owner.splitlines()[-1],
+                "worker configuration did not affect receipt digest")
+
+        copy.write_bytes(gzip.compress(fixture(), mtime=1))
+        require(run(executable, copy).stdout == expected_receipt(copy.read_bytes()),
+                "receipt did not hash the exact compressed input")
+        require(copy.read_bytes() != compressed, "fixture did not change compressed bytes")
+
+        corrupt = bytearray(compressed)
+        corrupt[-8] ^= 1
+        for invalid in (bytes(corrupt), compressed[:-1], gzip.compress(fixture()[:-14])):
+            copy.write_bytes(invalid)
+            result = run(executable, copy, check=False)
+            require(result.returncode != 0 and not result.stdout, "invalid archive emitted a receipt")
+        for overrides in ({"cost": 0}, {"workers": 0}, {"cost": 2**64}):
+            result = run(executable, archive, check=False, **overrides)
+            require(result.returncode != 0 and not result.stdout, "invalid settings emitted a receipt")
+
+
+if __name__ == "__main__":
+    main()

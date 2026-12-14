@@ -40,12 +40,18 @@ add_library(ticktangle_simulation
 )
 target_link_libraries(ticktangle_simulation PUBLIC ticktangle_order_book)
 
+add_executable(replay_rows apps/replay_rows.cpp)
+target_link_libraries(replay_rows PRIVATE ticktangle_simulation)
+
 add_executable(native_timing benchmarks/native_timing.cpp)
 target_link_libraries(native_timing PRIVATE ticktangle_order_book)
 
 include(CTest)
 if(BUILD_TESTING)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME simulation.deterministic_receipt
+             COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_replay_receipt.py"
+                     "$<TARGET_FILE:replay_rows>")
     add_executable(fifo_replay_test tests/unit/fifo_replay_test.cpp)
     target_link_libraries(fifo_replay_test PRIVATE ticktangle_simulation)
     add_test(NAME simulation.fifo_replay COMMAND fifo_replay_test)
