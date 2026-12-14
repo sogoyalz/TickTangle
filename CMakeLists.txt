@@ -55,6 +55,9 @@ if(BUILD_TESTING)
     add_test(NAME simulation.deterministic_receipt
              COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_replay_receipt.py"
                      "$<TARGET_FILE:replay_rows>")
+    add_executable(profiler_examples_test tests/unit/profiler_examples_test.cpp)
+    target_link_libraries(profiler_examples_test PRIVATE ticktangle_attribution)
+    add_test(NAME attribution.profiler_examples COMMAND profiler_examples_test)
     add_executable(busy_period_test tests/unit/busy_period_test.cpp)
     target_link_libraries(busy_period_test PRIVATE ticktangle_attribution)
     add_test(NAME attribution.busy_period COMMAND busy_period_test)

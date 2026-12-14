@@ -2,7 +2,6 @@
 
 import gzip
 import hashlib
-import struct
 import subprocess
 import sys
 import tempfile
@@ -12,39 +11,7 @@ from pathlib import Path
 RUNNER = Path(__file__).resolve().parents[2] / "python" / "analysis" / "replay_receipt.py"
 
 
-def frame(message_type, locate, time_ns, fields):
-    header = struct.pack(">cHH", message_type, locate, 0) + time_ns.to_bytes(6, "big")
-    return struct.pack(">H", len(header) + len(fields)) + header + fields
-
-
-def fixture(with_competitor=False, deadline=6):
-    stock = b"AAPL    "
-
-    def add(time_ns, order, side, price):
-        fields = struct.pack(">QcI8sI", order, side, 10, stock, price)
-        return frame(b"A", 1, time_ns, fields)
-
-    competitor = []
-    if with_competitor:
-        peer = b"MSFT    "
-        competitor = [
-            frame(b"R", 2, 1, peer + bytes(20)),
-            frame(b"A", 2, 2, struct.pack(">QcI8sI", 1, b"B", 10, peer, 200)),
-        ]
-    return b"".join([
-        frame(b"S", 0, 0, b"O"),
-        frame(b"R", 1, 0, stock + bytes(20)),
-        frame(b"H", 1, 1, stock + b"T     "),
-        frame(b"S", 0, 1, b"Q"),
-        *competitor,
-        add(2, 1, b"B", 100),
-        add(2, 2, b"S", 110),
-        add(3, 3, b"B", 101),
-        add(3, 4, b"B", 90),
-        add(deadline, 5, b"B", 102),
-        frame(b"S", 0, deadline + 1, b"C"),
-    ])
-
+from replay_fixture import fixture
 
 def run(executable, archive, *, cost=1, workers=2, check=True):
     return subprocess.run(
