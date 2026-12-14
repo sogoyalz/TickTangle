@@ -1,0 +1,70 @@
+cmake_minimum_required(VERSION 3.21)
+project(TickTangle LANGUAGES CXX)
+
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+find_package(ZLIB REQUIRED)
+
+option(TICKTANGLE_FUZZ "Build the decoder fuzz smoke test with Clang sanitizers" OFF)
+if(TICKTANGLE_FUZZ)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "TICKTANGLE_FUZZ requires Clang with libFuzzer")
+    endif()
+    add_compile_options(-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all)
+    add_link_options(-fsanitize=address,undefined)
+endif()
+
+add_library(ticktangle_decoder
+    src/decoder/framing.cpp
+    src/decoder/gzip_archive.cpp
+    src/decoder/itch_header.cpp
+    src/decoder/itch_message.cpp
+    src/decoder/order_delta.cpp
+    src/decoder/session_inventory.cpp
+    src/decoder/session_registry.cpp
+)
+target_include_directories(ticktangle_decoder PUBLIC include)
+target_compile_features(ticktangle_decoder PUBLIC cxx_std_20)
+target_link_libraries(ticktangle_decoder PRIVATE ZLIB::ZLIB)
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(framing_test tests/unit/framing_test.cpp)
+    target_link_libraries(framing_test PRIVATE ticktangle_decoder)
+    add_test(NAME decoder.framing COMMAND framing_test)
+
+    add_executable(itch_header_test tests/unit/itch_header_test.cpp)
+    target_link_libraries(itch_header_test PRIVATE ticktangle_decoder)
+    add_test(NAME decoder.itch_header COMMAND itch_header_test)
+
+    add_executable(session_registry_test tests/unit/session_registry_test.cpp)
+    target_link_libraries(session_registry_test PRIVATE ticktangle_decoder)
+    add_test(NAME decoder.session_registry COMMAND session_registry_test)
+    add_executable(order_delta_test tests/unit/order_delta_test.cpp)
+    target_link_libraries(order_delta_test PRIVATE ticktangle_decoder)
+    add_test(NAME decoder.order_delta COMMAND order_delta_test)
+    add_executable(gzip_archive_test tests/unit/gzip_archive_test.cpp)
+    target_link_libraries(gzip_archive_test PRIVATE ticktangle_decoder ZLIB::ZLIB)
+    add_test(NAME decoder.gzip_archive COMMAND gzip_archive_test)
+endif()
+
+if(TICKTANGLE_FUZZ)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_executable(session_fuzz tests/fuzz/session_fuzz.cpp)
+    target_link_libraries(session_fuzz PRIVATE ticktangle_decoder)
+    target_link_options(session_fuzz PRIVATE -fsanitize=fuzzer)
+    if(BUILD_TESTING)
+        set(fuzz_seeds "${CMAKE_CURRENT_BINARY_DIR}/fuzz-seeds")
+        set(fuzz_corpus "${CMAKE_CURRENT_BINARY_DIR}/fuzz-corpus")
+        file(MAKE_DIRECTORY "${fuzz_corpus}")
+        add_test(NAME decoder.fuzz_seeds
+                 COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/fuzz/make_seeds.py"
+                         "${fuzz_seeds}")
+        set_tests_properties(decoder.fuzz_seeds PROPERTIES FIXTURES_SETUP decoder_fuzz_corpus)
+        add_test(NAME decoder.fuzz_smoke
+                 COMMAND session_fuzz -seed=1 -runs=5000 -max_len=4096 -timeout=5 -rss_limit_mb=1024
+                         "${fuzz_corpus}" "${fuzz_seeds}")
+        set_tests_properties(decoder.fuzz_smoke PROPERTIES
+                             FIXTURES_REQUIRED decoder_fuzz_corpus TIMEOUT 60)
+    endif()
+endif()

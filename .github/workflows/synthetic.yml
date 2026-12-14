@@ -1,0 +1,41 @@
+name: Synthetic checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  decoder:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - compiler: g++
+            fuzz: 'OFF'
+          - compiler: clang++
+            fuzz: 'ON'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build zlib1g-dev clang libclang-rt-dev
+      - name: Configure
+        run: >
+          cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_CXX_COMPILER=${{ matrix.compiler }}
+          -DTICKTANGLE_FUZZ=${{ matrix.fuzz }}
+          '-DCMAKE_CXX_FLAGS=-Wall -Wextra -Wpedantic -Werror'
+      - name: Build
+        run: cmake --build build/ci
+      - name: Test
+        run: ctest --test-dir build/ci --output-on-failure
+      - name: Python pilot tests
+        run: python3 -B -m unittest discover -s pilot -q

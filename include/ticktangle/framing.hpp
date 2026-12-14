@@ -1,0 +1,29 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <functional>
+#include <span>
+
+namespace ticktangle {
+
+class FrameReader {
+public:
+    using Sink = std::function<void(std::span<const std::byte>)>;
+
+    // The sink borrows each body only for the duration of its call.
+    // Discard the reader if parsing or the sink throws.
+    void consume(std::span<const std::byte> bytes, const Sink& sink);
+
+    // Call at end of input. Throws if the stream ends inside a frame.
+    void finish() const;
+
+private:
+    static constexpr std::size_t max_body_bytes = 255;
+    std::array<std::byte, max_body_bytes> body_{};
+    std::size_t length_bytes_read_ = 0;
+    std::size_t body_bytes_expected_ = 0;
+    std::size_t body_bytes_read_ = 0;
+};
+
+} // namespace ticktangle
