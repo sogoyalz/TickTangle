@@ -19,7 +19,7 @@ worker, including work before the first eligible quote. The service input is
 an explicit assumption. The isolated timings retain the same arrivals and
 service costs with one FIFO clock per locate.
 
-Version 3 uses ASCII records with tab-separated fields and LF line endings.
+Version 4 uses ASCII records with tab-separated fields and LF line endings.
 Numeric fields are decimal unless they are digests. The archive digest hashes
 the compressed bytes sent to the native replay. The final receipt digest
 hashes every byte before its own line, including the preceding newline.
@@ -39,6 +39,8 @@ when collecting experimental evidence.
 | `version` | Locate, barrier ordinal and time, bid and ask ticks, successor ordinal and time, censor reason. A dash represents an absent field |
 | `job` | Ordinal, locate, type, worker, arrival, shared start and finish, isolated start and finish |
 | `score` | Locate, barrier ordinal, successor ordinal, lifetime, shared finish, expired as 0 or 1, isolated finish, shared minus isolated finish, outcome |
+| `busy` | Barrier ordinal, worker, busy-period start, barrier arrival, shared start, shared finish, target-only finish |
+| `ahead` | Barrier ordinal, preceding job ordinal, stock locate, shared start and finish, role at arrival, service remaining at arrival |
 | `receipt_sha256` | SHA-256 of all preceding receipt bytes |
 
 Message counts sort by type byte. Owners, exclusions, and versions group by
@@ -51,3 +53,17 @@ A finish at the successor arrival is expired. An expired version is intrinsic
 when it also expires on its isolated clock. It is isolation-recoverable when
 its isolated finish precedes the same deadline. The two counts sum to total
 expirations. Versions without a successor remain censored.
+
+For the first eight eligible misses of each class in score order, the receipt
+traces every preceding job on the same worker back to the last idle boundary.
+A worker is treated as drained when its previous completion equals the next
+arrival. At the barrier arrival an earlier job is one of the following.
+
+- `completed_before_arrival` has zero residual service and may explain inherited delay.
+- `in_service` straddles the arrival, with only its unfinished duration remaining.
+- `queued_ahead` starts at or after the arrival and contributes its full service.
+
+Residual service sums to the barrier's shared queue wait. Removing the group
+of rival jobs from the busy period reproduces the full isolated finish. The
+rows show queue history and residual work. Per-rival effects require separate
+removal runs because the effects can overlap.

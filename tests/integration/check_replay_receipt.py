@@ -59,7 +59,7 @@ def run(executable, archive, *, cost=1, workers=2, check=True):
 def expected_receipt(compressed):
     digest = hashlib.sha256(compressed).hexdigest()
     rows = [
-        "ticktangle_replay_receipt\t3",
+        "ticktangle_replay_receipt\t4",
         f"archive_sha256\t{digest}",
         "config\t1\t2\tlocate_mod_workers\texchange_ns_reject_inversions\tordinal_ties\tfull_session",
         "totals\t10\t1\t5\t1\t1\t1\t1\t0",
@@ -78,6 +78,10 @@ def expected_receipt(compressed):
         "job\t8\t1\tA\t1\t3\t5\t6\t5\t6",
         "job\t9\t1\tA\t1\t6\t6\t7\t6\t7",
         "score\t1\t8\t9\t3\t6\t1\t6\t0\tintrinsic",
+        "busy\t8\t1\t2\t3\t5\t6\t6",
+        "ahead\t8\t5\t1\t2\t3\tcompleted_before_arrival\t0",
+        "ahead\t8\t6\t1\t3\t4\tqueued_ahead\t1",
+        "ahead\t8\t7\t1\t4\t5\tqueued_ahead\t1",
     ]
     content = ("\n".join(rows) + "\n").encode("ascii")
     return content + f"receipt_sha256\t{hashlib.sha256(content).hexdigest()}\n".encode("ascii")
@@ -121,6 +125,9 @@ def main():
                 "shared deadline equality should be an isolation-recoverable miss")
         require(b"totals\t12\t2\t6\t1\t1\t1\t0\t1" in competed.splitlines(),
                 "recoverable miss did not reconcile with archive totals")
+        require(b"busy\t10\t0\t2\t3\t6\t7\t6" in competed.splitlines() and
+                b"ahead\t10\t6\t2\t2\t3\tcompleted_before_arrival\t0" in competed.splitlines(),
+                "receipt did not trace the earlier rival that contributed inherited delay")
         dedicated = run(executable, copy, workers=2).stdout
         require(b"score\t1\t10\t11\t4\t6\t0\t6\t0\ton_time" in dedicated.splitlines(),
                 "dedicated workers should recover the quote")

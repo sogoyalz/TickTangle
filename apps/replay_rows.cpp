@@ -1,3 +1,4 @@
+#include "ticktangle/busy_period.hpp"
 #include "ticktangle/lifetime_scores.hpp"
 
 #include <array>
@@ -101,6 +102,35 @@ int main(int argc, char** argv) {
                       << score.finish_ns << '\t' << score.expired() << '\t' << score.isolated_finish_ns
                       << '\t' << score.isolation_delay_ns << '\t'
                       << outcomes.at(static_cast<std::size_t>(score.outcome)) << '\n';
+        }
+        if (scores.expired != 0) {
+            const ticktangle::BusyPeriodIndex busy(timings);
+            constexpr std::size_t witness_limit = 8;
+            std::array<std::size_t, 3> emitted{};
+            constexpr std::array roles{"completed_before_arrival", "in_service", "queued_ahead"};
+            for (const auto& score : scores.eligible) {
+                auto& count = emitted.at(static_cast<std::size_t>(score.outcome));
+                if (!score.expired() || count == witness_limit) {
+                    continue;
+                }
+                ++count;
+                const auto witness = busy.trace(score.barrier_ordinal);
+                if (witness.target_only_finish_ns != score.isolated_finish_ns) {
+                    throw std::logic_error("busy-period replay disagrees with full isolation");
+                }
+                const auto& barrier = witness.barrier;
+                std::cout << "busy\t" << score.barrier_ordinal << '\t' << barrier.worker << '\t'
+                          << witness.begin_ns << '\t' << barrier.job.arrival_ns << '\t'
+                          << barrier.start_ns << '\t' << barrier.finish_ns << '\t'
+                          << witness.target_only_finish_ns << '\n';
+                for (const auto& preceding : witness.preceding) {
+                    const auto& job = preceding.timing;
+                    std::cout << "ahead\t" << score.barrier_ordinal << '\t' << job.job.ordinal << '\t'
+                              << job.job.stock_locate << '\t' << job.start_ns << '\t' << job.finish_ns << '\t'
+                              << roles.at(static_cast<std::size_t>(preceding.role)) << '\t'
+                              << preceding.remaining_ns << '\n';
+                }
+            }
         }
         std::cout.flush();
         if (!std::cout) {
