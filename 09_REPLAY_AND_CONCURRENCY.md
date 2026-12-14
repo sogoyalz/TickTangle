@@ -1,0 +1,27 @@
+# 09 · A replay that can fall behind
+
+## Two different engines
+
+The deterministic engine advances integer clocks in input order using [the recurrence](03_RESEARCH_FORMULATION.md). It can run slower or faster than the historical day without affecting modeled results. No sleep, threads or physical timers. A finite-buffer sensitivity must be separately labeled. Logically unbounded FIFO is the primary model.
+
+The hardware path is a consumer of **predecoded, initialized, in-memory windows**. This measures dispatcher-to-book behavior, not socket-to-strategy or wire-to-order latency. A single sequencer owns replay and dispatch. Each worker has one bounded single-producer/single-consumer ring and its own books. No work stealing, shared writable reference state, general task pool or multi-producer queue. Multiple producers require cross-source sequencing; defer unless the dispatcher demonstrably limits every useful test.
+
+## Timing contract
+
+1. Reconstruct from a trusted session start or verified checkpoint. Restore books and owner maps; run a preceding unscored window long enough for steady behavior. Double the prefix and compare boundary backlog and state. If queue history still matters extend to an idle point, or do not use the slice. Warm-up is not permission to erase a genuine backlog.
+2. Pre-touch buffers, reserve logs, record timer granularity, back-to-back read cost and cross-thread consistency. Use one monotonic process-wide clock (`steady_clock` after validation), integer ns offsets, a start barrier and a future common origin. No mixing wall time, raw cycle counts and exchange time. Native due time for job i is `origin + (arrival[i] − arrival[0])` at 1×. Do not divide by a throughput target.
+3. Wait only until due, not for worker completion. Sleep for long gaps and measure the final short wait. Release overdue jobs immediately **without moving any later deadline**. Keep tied jobs in source order. A packet retains one due time and ordered message indices; its internal serialization is measured. A single hot queue must not silently stall dispatch to others.
+4. Log intended release d, actual dispatch attempt r, pre-publication u and optionally post-publication v, worker start s just after pop, mutation/visibility completion f. Write only numeric IDs/times to local arrays. Queue publication occurs between u and v; consumption may precede v. Report generator lag r−d, routing u−r, waiting bounds [max(0,s−v), s−u], service f−s and total f−d. Without v, s−u includes publication overhead. Compare f to the next **intended** version arrival, not a delayed issue time. A separate ingress-clock diagnostic cannot replace this metric.
+5. Drain after the final due time. Verify enqueued = completed, no drops, no reordered symbol IDs, no logger overrun, identical state and full label coverage. Always report producer lateness, even when a trial is rejected. Monitor scheduler interruptions and temperature alongside outliers, never trim them selectively.
+
+## Ring safety contract
+
+Fixed power-of-two storage, monotonically advancing unsigned positions with a wrap-safe distance contract; choose width so no ambiguous wrap during a run. Full when outstanding equals capacity, empty when positions equal. Size initially from peak outstanding count seen on **development** runs rounded up with documented headroom, identical across compared maps. Record bytes. Full: mark trial invalid, stop dispatch safely, drain published prefix, log first failure and restart unchanged comparison after an approved configuration revision. No overwrites, drops, retries shifting time or incomplete market states counted as wins.
+
+Producer owns write position. After obtaining a free slot by acquiring consumed progress, writes immutable job index then release-publishes next write position. Consumer acquire-loads published progress before reading, copies index then release-publishes its read progress before reuse. Local-only positions can be ordinary variables; do not share a mutable payload after reclamation. Separate frequently written counters into independently aligned storage, verify actual line assumptions. Atomics do not by themselves make the design wait-free or correct. Prefer an audited SPSC implementation if its memory and capacity contract can be explained. [Memory-model sources S10](REFERENCES.md).
+
+## Credibility gates
+
+Predeclare producer budget from development: for example p99 issue lag below 10% of the median positive development lifetime, and show the fraction of barriers already late before publication. Repeat on a null consumer and full workload. If changing placement changes producer lag materially, treat measured change as end-to-end system behavior, not pure worker service. If pacing cannot resolve deadlines, publish capacity and jitter diagnostics only. Derive uncertainty ε from observed clock/measurement resolution and show classifications for f−n within ±ε separately. No blanket timer-cost subtraction.
+
+Run probes off, sampled by the same deterministic job IDs, then full; only full barrier coverage licenses an exact native miss count. Compare throughput in a separate unpaced capacity test, timing quality and service distributions in paced trials. No filesystem reads, formatted logging, per-job heap logging or locks in the planned hot path. Standard book containers may still allocate; never claim allocation-free processing without measuring. Kernel bypass, live feeds, lock-free multi-writer state and migration are not prerequisites.
