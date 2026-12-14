@@ -144,30 +144,40 @@ void verify_complete_archive() {
     require(window.size() == 4 && window.front().start_ns == 7 &&
                 window.back().job.ordinal == barrier && window.back().finish_ns == 11,
             "archive window lost premarket and earlier regular-session backlog");
-    const auto scores = score_lifetimes(result, timings);
+    const auto isolated = simulate_symbol_fifo(result.jobs, costs);
+    const auto scores = score_lifetimes(result, timings, isolated);
     require(scores.eligible.size() == 2 && scores.expired == 2 && scores.censored == 4 &&
+                scores.intrinsic == 2 && scores.isolation_recoverable == 0 &&
+                scores.eligible[0].outcome == QuoteOutcome::intrinsic &&
+                scores.eligible[0].isolation_delay_ns == 3 &&
                 scores.eligible[0].barrier_ordinal == barrier &&
                 scores.eligible[0].successor_ordinal == successor &&
                 scores.eligible[0].finish_ns == 11 && scores.eligible[0].lifetime_ns == 2,
             "shared replay did not reconcile the archive labels");
     constexpr std::array<std::size_t, 3> dedicated{0, 0, 1};
     auto dedicated_timings = simulate_fifo(result.jobs, costs, dedicated, 2);
-    const auto isolated = simulate_symbol_fifo(result.jobs, costs);
     for (std::size_t index = 0; index < isolated.size(); ++index) {
         require(isolated[index].start_ns == dedicated_timings[index].start_ns &&
                     isolated[index].finish_ns == dedicated_timings[index].finish_ns,
                 "isolated replay differs from dedicated workers on the archive");
     }
-    const auto isolated_scores = score_lifetimes(result, isolated);
+    const auto isolated_scores = score_lifetimes(result, isolated, isolated);
     require(isolated_scores.eligible[0].finish_ns == 8 &&
                 isolated_scores.eligible[1].finish_ns == 6,
             "isolated quote clocks differ from the hand calculation");
-    const auto dedicated_scores = score_lifetimes(result, dedicated_timings);
-    require(dedicated_scores.eligible[1].finish_ns == 6 && dedicated_scores.eligible[1].expired,
+    const auto dedicated_scores = score_lifetimes(result, dedicated_timings, isolated);
+    require(dedicated_scores.eligible[1].finish_ns == 6 && dedicated_scores.eligible[1].expired(),
             "finishing at the successor arrival must count as expired");
+    auto invalid_isolated = isolated;
+    ++invalid_isolated[3].finish_ns;
+    try {
+        (void)score_lifetimes(result, timings, invalid_isolated);
+        throw std::logic_error("mismatched service cost accepted by label join");
+    } catch (const std::invalid_argument&) {
+    }
     dedicated_timings.pop_back();
     try {
-        (void)score_lifetimes(result, dedicated_timings);
+        (void)score_lifetimes(result, dedicated_timings, isolated);
         throw std::logic_error("missing timing accepted by label join");
     } catch (const std::invalid_argument&) {
     }

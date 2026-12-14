@@ -46,17 +46,19 @@ int main(int argc, char** argv) {
         const std::vector<std::uint64_t> costs(archive.jobs.size(), cost_ns);
         const auto timings = ticktangle::simulate_fifo(archive.jobs, costs, owners, workers);
         const auto isolated = ticktangle::simulate_symbol_fifo(archive.jobs, costs);
-        const auto scores = ticktangle::score_lifetimes(archive, timings);
+        const auto scores = ticktangle::score_lifetimes(archive, timings, isolated);
 
         using ticktangle::QuoteBoundary;
         constexpr std::array boundary_names{"nontrading", "auction", "missing_side",
                                              "zero_price", "locked_or_crossed", "session_end"};
         static_assert(boundary_names.size() == static_cast<std::size_t>(QuoteBoundary::count));
+        constexpr std::array outcomes{"on_time", "intrinsic", "isolation_recoverable"};
         std::cout << "config\t" << cost_ns << '\t' << workers << "\tlocate_mod_workers"
                      "\texchange_ns_reject_inversions\tordinal_ties\tfull_session\n";
         std::cout << "totals\t" << archive.inventory.total_messages << '\t'
                   << archive.inventory.registered_instruments << '\t' << timings.size() << '\t'
-                  << scores.eligible.size() << '\t' << scores.expired << '\t' << scores.censored << '\n';
+                  << scores.eligible.size() << '\t' << scores.expired << '\t' << scores.censored
+                  << '\t' << scores.intrinsic << '\t' << scores.isolation_recoverable << '\n';
         for (std::size_t type = 0; type < archive.inventory.messages_by_type.size(); ++type) {
             if (const auto count = archive.inventory.messages_by_type[type]; count != 0) {
                 std::cout << "message\t" << static_cast<char>(type) << '\t' << count << '\n';
@@ -96,7 +98,9 @@ int main(int argc, char** argv) {
         for (const auto& score : scores.eligible) {
             std::cout << "score\t" << score.stock_locate << '\t' << score.barrier_ordinal << '\t'
                       << score.successor_ordinal << '\t' << score.lifetime_ns << '\t'
-                      << score.finish_ns << '\t' << score.expired << '\n';
+                      << score.finish_ns << '\t' << score.expired() << '\t' << score.isolated_finish_ns
+                      << '\t' << score.isolation_delay_ns << '\t'
+                      << outcomes.at(static_cast<std::size_t>(score.outcome)) << '\n';
         }
         std::cout.flush();
         if (!std::cout) {

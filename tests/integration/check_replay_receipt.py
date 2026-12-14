@@ -17,7 +17,7 @@ def frame(message_type, locate, time_ns, fields):
     return struct.pack(">H", len(header) + len(fields)) + header + fields
 
 
-def fixture(with_competitor=False):
+def fixture(with_competitor=False, deadline=6):
     stock = b"AAPL    "
 
     def add(time_ns, order, side, price):
@@ -41,8 +41,8 @@ def fixture(with_competitor=False):
         add(2, 2, b"S", 110),
         add(3, 3, b"B", 101),
         add(3, 4, b"B", 90),
-        add(6, 5, b"B", 102),
-        frame(b"S", 0, 7, b"C"),
+        add(deadline, 5, b"B", 102),
+        frame(b"S", 0, deadline + 1, b"C"),
     ])
 
 
@@ -59,10 +59,10 @@ def run(executable, archive, *, cost=1, workers=2, check=True):
 def expected_receipt(compressed):
     digest = hashlib.sha256(compressed).hexdigest()
     rows = [
-        "ticktangle_replay_receipt\t2",
+        "ticktangle_replay_receipt\t3",
         f"archive_sha256\t{digest}",
         "config\t1\t2\tlocate_mod_workers\texchange_ns_reject_inversions\tordinal_ties\tfull_session",
-        "totals\t10\t1\t5\t1\t1\t1",
+        "totals\t10\t1\t5\t1\t1\t1\t1\t0",
         "message\tA\t5",
         "message\tH\t1",
         "message\tR\t1",
@@ -77,7 +77,7 @@ def expected_receipt(compressed):
         "job\t7\t1\tA\t1\t3\t4\t5\t4\t5",
         "job\t8\t1\tA\t1\t3\t5\t6\t5\t6",
         "job\t9\t1\tA\t1\t6\t6\t7\t6\t7",
-        "score\t1\t8\t9\t3\t6\t1",
+        "score\t1\t8\t9\t3\t6\t1\t6\t0\tintrinsic",
     ]
     content = ("\n".join(rows) + "\n").encode("ascii")
     return content + f"receipt_sha256\t{hashlib.sha256(content).hexdigest()}\n".encode("ascii")
@@ -113,10 +113,19 @@ def main():
                 "receipt did not hash the exact compressed input")
         require(copy.read_bytes() != compressed, "fixture did not change compressed bytes")
 
-        copy.write_bytes(gzip.compress(fixture(with_competitor=True), mtime=0))
+        copy.write_bytes(gzip.compress(fixture(with_competitor=True, deadline=7), mtime=0))
         competed = run(executable, copy, workers=1).stdout
         require(b"job\t7\t1\tA\t0\t2\t3\t4\t2\t3" in competed.splitlines(),
                 "receipt mixed up shared and isolated timings")
+        require(b"score\t1\t10\t11\t4\t7\t1\t6\t1\tisolation_recoverable" in competed.splitlines(),
+                "shared deadline equality should be an isolation-recoverable miss")
+        require(b"totals\t12\t2\t6\t1\t1\t1\t0\t1" in competed.splitlines(),
+                "recoverable miss did not reconcile with archive totals")
+        dedicated = run(executable, copy, workers=2).stdout
+        require(b"score\t1\t10\t11\t4\t6\t0\t6\t0\ton_time" in dedicated.splitlines(),
+                "dedicated workers should recover the quote")
+        require(b"totals\t12\t2\t6\t1\t0\t1\t0\t0" in dedicated.splitlines(),
+                "dedicated workers should have zero isolation-recoverable misses")
 
         corrupt = bytearray(compressed)
         corrupt[-8] ^= 1

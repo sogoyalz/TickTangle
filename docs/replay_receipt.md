@@ -19,7 +19,7 @@ worker, including work before the first eligible quote. The service input is
 an explicit assumption. The isolated timings retain the same arrivals and
 service costs with one FIFO clock per locate.
 
-Version 2 uses ASCII records with tab-separated fields and LF line endings.
+Version 3 uses ASCII records with tab-separated fields and LF line endings.
 Numeric fields are decimal unless they are digests. The archive digest hashes
 the compressed bytes sent to the native replay. The final receipt digest
 hashes every byte before its own line, including the preceding newline.
@@ -32,13 +32,13 @@ when collecting experimental evidence.
 | `ticktangle_replay_receipt` | Schema version |
 | `archive_sha256` | Input SHA-256 |
 | `config` | Cost in ns, workers, owner rule, effective clock, tie policy, replay scope |
-| `totals` | Input messages, registered instruments, jobs, eligible versions, expired versions, censored versions |
+| `totals` | Input messages, registered instruments, jobs, eligible versions, expired versions, censored versions, intrinsic misses, isolation-recoverable misses |
 | `message` | Type, input count |
 | `owner` | Locate, worker, exact padded stock |
 | `exclusion` | Locate, reason, count of masked observations or boundary events |
 | `version` | Locate, barrier ordinal and time, bid and ask ticks, successor ordinal and time, censor reason. A dash represents an absent field |
 | `job` | Ordinal, locate, type, worker, arrival, shared start and finish, isolated start and finish |
-| `score` | Locate, barrier ordinal, successor ordinal, lifetime, finish, expired as 0 or 1 |
+| `score` | Locate, barrier ordinal, successor ordinal, lifetime, shared finish, expired as 0 or 1, isolated finish, shared minus isolated finish, outcome |
 | `receipt_sha256` | SHA-256 of all preceding receipt bytes |
 
 Message counts sort by type byte. Owners, exclusions, and versions group by
@@ -46,3 +46,8 @@ locate. Within each locate, exclusions follow schema order and versions follow
 barrier order. Jobs follow source order. Scores follow locate and barrier order.
 The runner buffers native output in a temporary file and publishes the receipt
 after successful archive validation, queue replay, and scoring.
+
+A finish at the successor arrival is expired. An expired version is intrinsic
+when it also expires on its isolated clock. It is isolation-recoverable when
+its isolated finish precedes the same deadline. The two counts sum to total
+expirations. Versions without a successor remain censored.
