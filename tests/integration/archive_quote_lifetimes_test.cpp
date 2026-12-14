@@ -1,0 +1,191 @@
+#include "ticktangle/archive_quote_lifetimes.hpp"
+
+#include "../support/gzip_fixture.hpp"
+
+#include <iostream>
+#include <sstream>
+#include <stdexcept>
+#include <string_view>
+
+namespace {
+
+using namespace ticktangle;
+using ticktangle::test::gzip;
+
+void require(bool condition, const char* message) {
+    if (!condition) {
+        throw std::logic_error(message);
+    }
+}
+
+void append_integer(std::string& bytes, std::uint64_t value, unsigned width) {
+    for (unsigned remaining = width; remaining > 0; --remaining) {
+        bytes.push_back(static_cast<char>((value >> ((remaining - 1) * 8)) & 0xff));
+    }
+}
+
+struct ArchiveFixture {
+    std::string wire;
+    std::uint64_t ordinal = 0;
+
+    std::uint64_t frame(char type, std::uint16_t locate, std::uint64_t time, std::string_view data) {
+        append_integer(wire, 11 + data.size(), 2);
+        wire.push_back(type);
+        append_integer(wire, locate, 2);
+        append_integer(wire, 0, 2);
+        append_integer(wire, time, 6);
+        wire.append(data);
+        return ++ordinal;
+    }
+
+    void event(std::uint64_t time, char code) {
+        frame('S', 0, time, std::string(1, code));
+    }
+
+    static std::string symbol(std::uint16_t locate) { return locate == 1 ? "AAPL    " : "MSFT    "; }
+
+    void directory(std::uint16_t locate) {
+        frame('R', locate, 1, symbol(locate) + std::string(20, '\0'));
+    }
+
+    void status(std::uint64_t time, std::uint16_t locate, char state) {
+        frame('H', locate, time, symbol(locate) + state + "     ");
+    }
+
+    std::uint64_t add(std::uint64_t time, std::uint16_t locate, std::uint64_t id,
+                      char side, std::uint32_t price) {
+        std::string data;
+        append_integer(data, id, 8);
+        data.push_back(side);
+        append_integer(data, 10, 4);
+        data += symbol(locate);
+        append_integer(data, price, 4);
+        return frame('A', locate, time, data);
+    }
+};
+
+ArchiveQuoteLifetimes derive(const std::string& compressed) {
+    std::istringstream stream(compressed, std::ios::binary);
+    return derive_archive_quote_lifetimes(stream);
+}
+
+template <typename Exception>
+void require_rejected(const std::string& compressed) {
+    try {
+        (void)derive(compressed);
+    } catch (const Exception&) {
+        return;
+    }
+    throw std::logic_error("invalid archive returned a quote table");
+}
+
+void verify_complete_archive() {
+    ArchiveFixture fixture;
+    fixture.event(0, 'O');
+    fixture.directory(2);
+    fixture.directory(1);
+    fixture.status(1, 1, 'T');
+    fixture.status(1, 2, 'T');
+    fixture.add(2, 1, 1, 'B', 99);
+    fixture.add(2, 1, 2, 'S', 115);
+    fixture.event(3, 'Q');
+    fixture.add(3, 1, 3, 'B', 100);
+    fixture.add(3, 2, 1, 'B', 200);
+    fixture.add(3, 2, 2, 'S', 220);
+    fixture.add(4, 1, 4, 'B', 101);
+    const auto other_barrier = fixture.add(4, 2, 3, 'B', 201);
+    fixture.add(4, 1, 5, 'B', 102);
+    const auto barrier = fixture.add(4, 1, 6, 'B', 95);
+    const auto successor = fixture.add(6, 1, 7, 'B', 103);
+    fixture.add(6, 2, 4, 'B', 202);
+    fixture.add(7, 1, 8, 'B', 104);
+    fixture.status(7, 1, 'H'); // Discards the unfinalized group at the tied time.
+    fixture.add(8, 1, 9, 'B', 105);
+    fixture.status(9, 1, 'T');
+    fixture.add(10, 1, 10, 'B', 106);
+    fixture.add(11, 1, 11, 'B', 107);
+    fixture.frame('Q', 1, 12, std::string(29, '\0'));
+    fixture.add(13, 1, 12, 'B', 108);
+    fixture.add(14, 1, 13, 'B', 109);
+    fixture.event(15, 'M');
+    fixture.event(16, 'C');
+
+    auto archive = gzip(fixture.wire);
+    const auto result = derive(archive);
+    require(result.inventory.total_messages == fixture.ordinal &&
+                result.inventory.registered_instruments == 2 &&
+                result.inventory.displayed_deltas == 17 && result.instruments.size() == 2,
+            "archive inventory or instrument count mismatch");
+    const auto& apple = result.instruments[0];
+    require(apple.stock_locate == 1 && apple.padded_symbol == "AAPL    ",
+            "archive rows not ordered by locate");
+    const auto& quotes = apple.lifetimes.versions();
+    require(quotes.size() == 4 && quotes[0].barrier.ordinal == barrier &&
+                quotes[0].successor && quotes[0].successor->ordinal == successor &&
+                quotes[0].prices == QuotePrices{102, 115} && quotes[0].lifetime_ns() == 2,
+            "archive tie selected the wrong book or ordinal");
+    require(quotes[1].barrier.time_ns == 6 && quotes[1].censor == QuoteBoundary::nontrading &&
+                quotes[2].barrier.time_ns == 11 && quotes[2].censor == QuoteBoundary::auction &&
+                quotes[3].barrier.time_ns == 14 && quotes[3].censor == QuoteBoundary::nontrading,
+            "archive bridged a halt, cross, or regular-hours close");
+    const auto& other = result.instruments[1].lifetimes.versions();
+    require(other.size() == 2 && other[0].barrier.ordinal == other_barrier &&
+                other[0].lifetime_ns() == 2 && other[1].censor == QuoteBoundary::nontrading,
+            "one instrument's controls leaked into another book");
+
+    archive[archive.size() - 8] ^= 1;
+    require_rejected<std::runtime_error>(archive);
+    require_rejected<std::runtime_error>(gzip(fixture.wire.substr(0, fixture.wire.size() - 14)));
+}
+
+void verify_operational_halt() {
+    ArchiveFixture fixture;
+    fixture.event(0, 'O');
+    fixture.directory(1);
+    fixture.status(1, 1, 'T');
+    fixture.event(2, 'Q');
+    fixture.add(3, 1, 1, 'B', 100);
+    fixture.add(3, 1, 2, 'S', 120);
+    fixture.add(4, 1, 3, 'B', 101);
+    fixture.frame('h', 1, 5, "AAPL    BH"); // Another market center.
+    fixture.add(6, 1, 4, 'B', 102);
+    fixture.frame('h', 1, 7, "AAPL    QH");
+    fixture.status(8, 1, 'T'); // A regular trading status cannot clear the operational halt.
+    fixture.add(9, 1, 5, 'B', 103);
+    fixture.frame('h', 1, 10, "AAPL    QT");
+    fixture.add(11, 1, 6, 'B', 104);
+    fixture.add(12, 1, 7, 'B', 105);
+    fixture.event(13, 'C');
+    const auto result = derive(gzip(fixture.wire));
+    const auto& quotes = result.instruments.front().lifetimes.versions();
+    require(quotes.size() == 3 && quotes[0].barrier.time_ns == 4 && quotes[0].lifetime_ns() == 2 &&
+                quotes[1].barrier.time_ns == 6 && quotes[1].censor == QuoteBoundary::nontrading &&
+                quotes[2].barrier.time_ns == 12 && quotes[2].censor == QuoteBoundary::session_end,
+            "operational halt did not mask quotes independently of trading status");
+}
+
+void verify_rejected_updates() {
+    ArchiveFixture fixture;
+    fixture.event(0, 'O');
+    fixture.directory(1);
+    fixture.add(3, 1, 1, 'B', 100);
+    auto inversion = fixture;
+    inversion.event(2, 'C');
+    require_rejected<std::runtime_error>(gzip(inversion.wire));
+    fixture.add(4, 1, 1, 'B', 101);
+    fixture.event(5, 'C');
+    require_rejected<std::invalid_argument>(gzip(fixture.wire));
+}
+
+} // namespace
+
+int main() {
+    try {
+        verify_complete_archive();
+        verify_operational_halt();
+        verify_rejected_updates();
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

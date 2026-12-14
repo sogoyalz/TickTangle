@@ -1,5 +1,9 @@
 #pragma once
 
+#include "ticktangle/gzip_archive.hpp"
+#include "ticktangle/order_delta.hpp"
+#include "ticktangle/session_registry.hpp"
+
 #include <array>
 #include <cstdint>
 #include <iosfwd>
@@ -17,5 +21,14 @@ struct SessionInventory {
 // session bounded by Start and End of Messages. Intermediate phases may
 // be skipped, but must advance in order when present.
 [[nodiscard]] SessionInventory reconcile_session_inventory(std::istream& archive);
+
+// Called after per-record validation and registry updates. The decoded delta
+// is present only for displayed updates. Sink results remain provisional until
+// gzip integrity and the session close have been verified.
+using SessionSink = std::function<void(
+    std::uint64_t ordinal, const ItchHeader&, std::span<const std::byte>,
+    const SessionRegistry&, const std::optional<OrderDelta>&)>;
+
+[[nodiscard]] SessionInventory read_session_archive(std::istream& archive, const SessionSink& sink);
 
 } // namespace ticktangle

@@ -7,34 +7,17 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
-#include <zlib.h>
+#include "../support/gzip_fixture.hpp"
 
 namespace {
 
 using ticktangle::MessageKind;
+using ticktangle::test::gzip;
 
 void require(bool condition, const char* message) {
     if (!condition) {
         throw std::logic_error(message);
     }
-}
-
-std::string gzip(std::string payload) {
-    z_stream stream{};
-    require(deflateInit2(&stream, Z_NO_COMPRESSION, Z_DEFLATED, MAX_WBITS + 16,
-                         8, Z_DEFAULT_STRATEGY) == Z_OK,
-            "fixture compressor initialization failed");
-    std::string result(deflateBound(&stream, payload.size()), '\0');
-    stream.next_in = reinterpret_cast<Bytef*>(payload.data());
-    stream.avail_in = static_cast<uInt>(payload.size());
-    stream.next_out = reinterpret_cast<Bytef*>(result.data());
-    stream.avail_out = static_cast<uInt>(result.size());
-    const auto status = deflate(&stream, Z_FINISH);
-    const auto produced = stream.total_out;
-    deflateEnd(&stream);
-    require(status == Z_STREAM_END, "fixture compression failed");
-    result.resize(produced);
-    return result;
 }
 
 std::string frame(char type, unsigned char body_bytes) {

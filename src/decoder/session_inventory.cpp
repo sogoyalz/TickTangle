@@ -1,15 +1,11 @@
 #include "ticktangle/session_inventory.hpp"
 
-#include "ticktangle/gzip_archive.hpp"
-#include "ticktangle/order_delta.hpp"
-#include "ticktangle/session_registry.hpp"
-
 #include <algorithm>
 #include <stdexcept>
 
 namespace ticktangle {
 
-SessionInventory reconcile_session_inventory(std::istream& archive) {
+SessionInventory read_session_archive(std::istream& archive, const SessionSink& sink) {
     SessionInventory inventory;
     SessionRegistry registry;
 
@@ -20,6 +16,7 @@ SessionInventory reconcile_session_inventory(std::istream& archive) {
             throw std::runtime_error("ITCH frame outside archive session boundaries");
         }
 
+        std::optional<OrderDelta> delta;
         if (kind == MessageKind::session_control) {
             registry.apply(body);
             if (header.message_type == 'R') {
@@ -30,8 +27,8 @@ SessionInventory reconcile_session_inventory(std::istream& archive) {
             if (!instrument) {
                 throw std::runtime_error("order delta has no session directory entry");
             }
-            const auto delta = decode_order_delta(body);
-            if (const auto* add = std::get_if<AddOrder>(&delta.update);
+            delta = decode_order_delta(body);
+            if (const auto* add = std::get_if<AddOrder>(&delta->update);
                 add && !std::ranges::equal(add->padded_stock, instrument->padded_symbol)) {
                 throw std::runtime_error("order stock disagrees with session directory");
             }
@@ -40,12 +37,19 @@ SessionInventory reconcile_session_inventory(std::istream& archive) {
 
         ++inventory.messages_by_type[header.message_type];
         ++inventory.total_messages;
+        if (sink) {
+            sink(inventory.total_messages, header, body, registry, delta);
+        }
     });
 
     if (registry.phase() != SessionPhase::closed) {
         throw std::runtime_error("ITCH archive missing End of Messages");
     }
     return inventory;
+}
+
+SessionInventory reconcile_session_inventory(std::istream& archive) {
+    return read_session_archive(archive, {});
 }
 
 } // namespace ticktangle
