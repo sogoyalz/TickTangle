@@ -29,7 +29,7 @@ def write_receipt(executable, archive, cost_ns, workers, destination):
                 raise ValueError("native replay rejected the run")
 
         receipt_digest = hashlib.sha256()
-        header = f"ticktangle_replay_receipt\t4\narchive_sha256\t{input_digest.hexdigest()}\n"
+        header = f"ticktangle_replay_receipt\t5\narchive_sha256\t{input_digest.hexdigest()}\n"
         header = header.encode("ascii")
         receipt_digest.update(header)
         destination.write(header)

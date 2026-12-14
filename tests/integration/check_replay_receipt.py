@@ -59,7 +59,7 @@ def run(executable, archive, *, cost=1, workers=2, check=True):
 def expected_receipt(compressed):
     digest = hashlib.sha256(compressed).hexdigest()
     rows = [
-        "ticktangle_replay_receipt\t4",
+        "ticktangle_replay_receipt\t5",
         f"archive_sha256\t{digest}",
         "config\t1\t2\tlocate_mod_workers\texchange_ns_reject_inversions\tordinal_ties\tfull_session",
         "totals\t10\t1\t5\t1\t1\t1\t1\t0",
@@ -128,6 +128,8 @@ def main():
         require(b"busy\t10\t0\t2\t3\t6\t7\t6" in competed.splitlines() and
                 b"ahead\t10\t6\t2\t2\t3\tcompleted_before_arrival\t0" in competed.splitlines(),
                 "receipt did not trace the earlier rival that contributed inherited delay")
+        require(b"remove\t10\t2\t6\t1\t1" in competed.splitlines(),
+                "receipt did not report the individual removal and rescue")
         dedicated = run(executable, copy, workers=2).stdout
         require(b"score\t1\t10\t11\t4\t6\t0\t6\t0\ton_time" in dedicated.splitlines(),
                 "dedicated workers should recover the quote")

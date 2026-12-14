@@ -1,10 +1,48 @@
 #include "ticktangle/busy_period.hpp"
 
 #include <algorithm>
+#include <set>
 #include <stdexcept>
 #include <unordered_map>
 
 namespace ticktangle {
+namespace {
+
+template <typename Retain>
+std::uint64_t replay_prefix(const BusyPeriod& period, Retain retain) {
+    auto ready = period.begin_ns;
+    for (const auto& entry : period.preceding) {
+        const auto& timing = entry.timing;
+        if (retain(timing.job.stock_locate)) {
+            ready = std::max(ready, timing.job.arrival_ns) + (timing.finish_ns - timing.start_ns);
+        }
+    }
+    const auto& barrier = period.barrier;
+    return std::max(ready, barrier.job.arrival_ns) + (barrier.finish_ns - barrier.start_ns);
+}
+
+} // namespace
+
+std::vector<RivalRemoval> BusyPeriod::remove_each_rival(std::uint64_t deadline_ns) const {
+    if (deadline_ns <= barrier.job.arrival_ns) {
+        throw std::invalid_argument("rival removal requires a positive quote lifetime");
+    }
+    std::set<std::uint16_t> rivals;
+    for (const auto& entry : preceding) {
+        const auto locate = entry.timing.job.stock_locate;
+        if (locate != barrier.job.stock_locate) {
+            rivals.insert(locate);
+        }
+    }
+    std::vector<RivalRemoval> removals;
+    removals.reserve(rivals.size());
+    for (const auto rival : rivals) {
+        const auto finish = replay_prefix(*this, [rival](auto locate) { return locate != rival; });
+        removals.push_back({rival, finish, barrier.finish_ns - finish,
+                            barrier.finish_ns >= deadline_ns && finish < deadline_ns});
+    }
+    return removals;
+}
 
 BusyPeriodIndex::BusyPeriodIndex(std::span<const JobTiming> timings)
     : timings_(timings), previous_busy_(timings.size(), timings.size()) {
@@ -51,14 +89,9 @@ BusyPeriod BusyPeriodIndex::trace(std::uint64_t barrier_ordinal) const {
 
     // With the same arrivals, deleting jobs from this FIFO prefix cannot
     // increase any retained finish, so the replay remains within the clock range.
-    std::uint64_t own_ready = result.begin_ns;
-    for (const auto& entry : result.preceding) {
-        const auto& job = entry.timing;
-        if (job.job.stock_locate == target->job.stock_locate) {
-            own_ready = std::max(own_ready, job.job.arrival_ns) + (job.finish_ns - job.start_ns);
-        }
-    }
-    result.target_only_finish_ns = std::max(own_ready, arrival) + (target->finish_ns - target->start_ns);
+    result.target_only_finish_ns = replay_prefix(result, [&](auto locate) {
+        return locate == target->job.stock_locate;
+    });
     return result;
 }
 

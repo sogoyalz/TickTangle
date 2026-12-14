@@ -19,7 +19,7 @@ worker, including work before the first eligible quote. The service input is
 an explicit assumption. The isolated timings retain the same arrivals and
 service costs with one FIFO clock per locate.
 
-Version 4 uses ASCII records with tab-separated fields and LF line endings.
+Version 5 uses ASCII records with tab-separated fields and LF line endings.
 Numeric fields are decimal unless they are digests. The archive digest hashes
 the compressed bytes sent to the native replay. The final receipt digest
 hashes every byte before its own line, including the preceding newline.
@@ -41,6 +41,7 @@ when collecting experimental evidence.
 | `score` | Locate, barrier ordinal, successor ordinal, lifetime, shared finish, expired as 0 or 1, isolated finish, shared minus isolated finish, outcome |
 | `busy` | Barrier ordinal, worker, busy-period start, barrier arrival, shared start, shared finish, target-only finish |
 | `ahead` | Barrier ordinal, preceding job ordinal, stock locate, shared start and finish, role at arrival, service remaining at arrival |
+| `remove` | Barrier ordinal, rival locate, completion without that rival, advance from shared finish, rescued as 0 or 1 |
 | `receipt_sha256` | SHA-256 of all preceding receipt bytes |
 
 Message counts sort by type byte. Owners, exclusions, and versions group by
@@ -64,6 +65,10 @@ arrival. At the barrier arrival an earlier job is one of the following.
 - `queued_ahead` starts at or after the arrival and contributes its full service.
 
 Residual service sums to the barrier's shared queue wait. Removing the group
-of rival jobs from the busy period reproduces the full isolated finish. The
-rows show queue history and residual work. Per-rival effects require separate
-removal runs because the effects can overlap.
+of rival jobs from the busy period reproduces the full isolated finish. Each
+`remove` row drops only the named rival's jobs and preserves the original
+arrivals, service costs, and order of retained jobs. Rows sort by rival locate
+within a witness. A rescue requires a shared miss and a finish strictly before
+the deadline after removal. Report each rival's effects individually. Several
+rivals can independently rescue the same quote, and some quotes can require
+multiple removals before any rescue is possible.

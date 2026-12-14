@@ -130,6 +130,12 @@ int main(int argc, char** argv) {
                               << roles.at(static_cast<std::size_t>(preceding.role)) << '\t'
                               << preceding.remaining_ns << '\n';
                 }
+                const auto deadline = barrier.job.arrival_ns + score.lifetime_ns;
+                for (const auto& removal : witness.remove_each_rival(deadline)) {
+                    std::cout << "remove\t" << score.barrier_ordinal << '\t' << removal.stock_locate
+                              << '\t' << removal.finish_ns << '\t' << removal.advance_ns
+                              << '\t' << removal.rescued << '\n';
+                }
             }
         }
         std::cout.flush();
