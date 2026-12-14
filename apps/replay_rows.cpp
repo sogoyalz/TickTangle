@@ -45,6 +45,7 @@ int main(int argc, char** argv) {
         }
         const std::vector<std::uint64_t> costs(archive.jobs.size(), cost_ns);
         const auto timings = ticktangle::simulate_fifo(archive.jobs, costs, owners, workers);
+        const auto isolated = ticktangle::simulate_symbol_fifo(archive.jobs, costs);
         const auto scores = ticktangle::score_lifetimes(archive, timings);
 
         using ticktangle::QuoteBoundary;
@@ -84,10 +85,13 @@ int main(int argc, char** argv) {
                 }
             }
         }
-        for (const auto& timing : timings) {
+        for (std::size_t index = 0; index < timings.size(); ++index) {
+            const auto& timing = timings[index];
+            const auto& own = isolated[index];
             std::cout << "job\t" << timing.job.ordinal << '\t' << timing.job.stock_locate << '\t'
                       << static_cast<char>(timing.job.message_type) << '\t' << timing.worker << '\t'
-                      << timing.job.arrival_ns << '\t' << timing.start_ns << '\t' << timing.finish_ns << '\n';
+                      << timing.job.arrival_ns << '\t' << timing.start_ns << '\t' << timing.finish_ns
+                      << '\t' << own.start_ns << '\t' << own.finish_ns << '\n';
         }
         for (const auto& score : scores.eligible) {
             std::cout << "score\t" << score.stock_locate << '\t' << score.barrier_ordinal << '\t'

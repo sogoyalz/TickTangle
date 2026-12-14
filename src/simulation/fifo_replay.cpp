@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <stdexcept>
 
@@ -53,6 +54,17 @@ std::vector<JobTiming> simulate_fifo(
     std::span<const ReplayJob> jobs, std::span<const std::uint64_t> costs_ns,
     std::span<const std::size_t> owners, std::size_t worker_count) {
     return simulate(jobs, costs_ns, owners, worker_count, std::nullopt);
+}
+
+std::vector<JobTiming> simulate_symbol_fifo(
+    std::span<const ReplayJob> jobs, std::span<const std::uint64_t> costs_ns) {
+    std::size_t clock_count = 1;
+    for (const auto& job : jobs) {
+        clock_count = std::max(clock_count, static_cast<std::size_t>(job.stock_locate) + 1);
+    }
+    std::vector<std::size_t> owners(clock_count);
+    std::iota(owners.begin(), owners.end(), std::size_t{0});
+    return simulate(jobs, costs_ns, owners, clock_count, std::nullopt);
 }
 
 std::vector<JobTiming> simulate_fifo_window(

@@ -93,6 +93,18 @@ void check_waiting_list() {
         }
 
         const auto actual = simulate_fifo(jobs, costs, owners, worker_count);
+        constexpr std::array<std::size_t, 6> dedicated_owners{0, 4, 1, 3, 0, 2};
+        const auto dedicated = simulate_fifo(jobs, costs, dedicated_owners, 5);
+        const auto isolated = simulate_symbol_fifo(jobs, costs);
+        require(isolated.size() == jobs.size(), "isolated replay changed the job count");
+        for (std::size_t index = 0; index < jobs.size(); ++index) {
+            require(isolated[index].job.ordinal == jobs[index].ordinal &&
+                        isolated[index].worker == jobs[index].stock_locate &&
+                        isolated[index].start_ns == dedicated[index].start_ns &&
+                        isolated[index].finish_ns == dedicated[index].finish_ns &&
+                        isolated[index].finish_ns <= actual[index].finish_ns,
+                    "isolated timing disagrees with the dedicated-worker replay");
+        }
         const std::uint64_t cut = random() % (arrival + 1);
         const ReplayWindow window{cut, cut + 1 + random() % 75};
         const auto selected = simulate_fifo_window(jobs, costs, owners, worker_count, window);
@@ -148,6 +160,17 @@ void check_invalid_inputs() {
     require_rejected<std::invalid_argument>(run);
     costs[1] = std::numeric_limits<std::uint64_t>::max();
     require_rejected<std::overflow_error>(run);
+    require_rejected<std::overflow_error>([&] { (void)simulate_symbol_fifo(jobs, costs); });
+    require(simulate_symbol_fifo({}, {}).empty(), "empty isolation run emitted timings");
+    constexpr std::array sparse{
+        ReplayJob{1, 3, 65'535, 'A'}, ReplayJob{2, 3, 1, 'A'},
+        ReplayJob{9, 3, 65'535, 'D'},
+    };
+    constexpr std::array<std::uint64_t, 3> sparse_costs{4, 1, 2};
+    const auto isolated = simulate_symbol_fifo(sparse, sparse_costs);
+    require(isolated[0].finish_ns == 7 && isolated[1].finish_ns == 4 &&
+                isolated[2].start_ns == 7 && isolated[2].finish_ns == 9,
+            "sparse locates aliased clocks or lost same-symbol backlog");
 }
 
 } // namespace

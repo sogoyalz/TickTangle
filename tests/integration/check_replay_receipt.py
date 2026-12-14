@@ -17,18 +17,26 @@ def frame(message_type, locate, time_ns, fields):
     return struct.pack(">H", len(header) + len(fields)) + header + fields
 
 
-def fixture():
+def fixture(with_competitor=False):
     stock = b"AAPL    "
 
     def add(time_ns, order, side, price):
         fields = struct.pack(">QcI8sI", order, side, 10, stock, price)
         return frame(b"A", 1, time_ns, fields)
 
+    competitor = []
+    if with_competitor:
+        peer = b"MSFT    "
+        competitor = [
+            frame(b"R", 2, 1, peer + bytes(20)),
+            frame(b"A", 2, 2, struct.pack(">QcI8sI", 1, b"B", 10, peer, 200)),
+        ]
     return b"".join([
         frame(b"S", 0, 0, b"O"),
         frame(b"R", 1, 0, stock + bytes(20)),
         frame(b"H", 1, 1, stock + b"T     "),
         frame(b"S", 0, 1, b"Q"),
+        *competitor,
         add(2, 1, b"B", 100),
         add(2, 2, b"S", 110),
         add(3, 3, b"B", 101),
@@ -51,7 +59,7 @@ def run(executable, archive, *, cost=1, workers=2, check=True):
 def expected_receipt(compressed):
     digest = hashlib.sha256(compressed).hexdigest()
     rows = [
-        "ticktangle_replay_receipt\t1",
+        "ticktangle_replay_receipt\t2",
         f"archive_sha256\t{digest}",
         "config\t1\t2\tlocate_mod_workers\texchange_ns_reject_inversions\tordinal_ties\tfull_session",
         "totals\t10\t1\t5\t1\t1\t1",
@@ -64,11 +72,11 @@ def expected_receipt(compressed):
         "exclusion\t1\tsession_end\t1",
         "version\t1\t8\t3\t101\t110\t9\t6\t-",
         "version\t1\t9\t6\t102\t110\t-\t-\tsession_end",
-        "job\t5\t1\tA\t1\t2\t2\t3",
-        "job\t6\t1\tA\t1\t2\t3\t4",
-        "job\t7\t1\tA\t1\t3\t4\t5",
-        "job\t8\t1\tA\t1\t3\t5\t6",
-        "job\t9\t1\tA\t1\t6\t6\t7",
+        "job\t5\t1\tA\t1\t2\t2\t3\t2\t3",
+        "job\t6\t1\tA\t1\t2\t3\t4\t3\t4",
+        "job\t7\t1\tA\t1\t3\t4\t5\t4\t5",
+        "job\t8\t1\tA\t1\t3\t5\t6\t5\t6",
+        "job\t9\t1\tA\t1\t6\t6\t7\t6\t7",
         "score\t1\t8\t9\t3\t6\t1",
     ]
     content = ("\n".join(rows) + "\n").encode("ascii")
@@ -104,6 +112,11 @@ def main():
         require(run(executable, copy).stdout == expected_receipt(copy.read_bytes()),
                 "receipt did not hash the exact compressed input")
         require(copy.read_bytes() != compressed, "fixture did not change compressed bytes")
+
+        copy.write_bytes(gzip.compress(fixture(with_competitor=True), mtime=0))
+        competed = run(executable, copy, workers=1).stdout
+        require(b"job\t7\t1\tA\t0\t2\t3\t4\t2\t3" in competed.splitlines(),
+                "receipt mixed up shared and isolated timings")
 
         corrupt = bytearray(compressed)
         corrupt[-8] ^= 1

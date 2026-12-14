@@ -21,6 +21,11 @@ struct JobTiming {
     std::span<const ReplayJob> jobs, std::span<const std::uint64_t> costs_ns,
     std::span<const std::size_t> owners, std::size_t worker_count);
 
+// Give each stock its own FIFO clock with the same arrivals and costs.
+// The returned worker field is the stock locate.
+[[nodiscard]] std::vector<JobTiming> simulate_symbol_fifo(
+    std::span<const ReplayJob> jobs, std::span<const std::uint64_t> costs_ns);
+
 struct ReplayWindow {
     std::uint64_t begin_ns;
     std::uint64_t end_ns;

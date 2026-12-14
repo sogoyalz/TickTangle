@@ -16,9 +16,10 @@ with a supplied constant service cost and diagnostic worker assignment
 `stock_locate % workers`. Exchange timestamps provide the modeled arrival
 clock. Ties follow source ordinals. Every displayed update advances its
 worker, including work before the first eligible quote. The service input is
-an explicit assumption.
+an explicit assumption. The isolated timings retain the same arrivals and
+service costs with one FIFO clock per locate.
 
-Version 1 uses ASCII records with tab-separated fields and LF line endings.
+Version 2 uses ASCII records with tab-separated fields and LF line endings.
 Numeric fields are decimal unless they are digests. The archive digest hashes
 the compressed bytes sent to the native replay. The final receipt digest
 hashes every byte before its own line, including the preceding newline.
@@ -36,7 +37,7 @@ when collecting experimental evidence.
 | `owner` | Locate, worker, exact padded stock |
 | `exclusion` | Locate, reason, count of masked observations or boundary events |
 | `version` | Locate, barrier ordinal and time, bid and ask ticks, successor ordinal and time, censor reason. A dash represents an absent field |
-| `job` | Ordinal, locate, type, worker, arrival, start, finish |
+| `job` | Ordinal, locate, type, worker, arrival, shared start and finish, isolated start and finish |
 | `score` | Locate, barrier ordinal, successor ordinal, lifetime, finish, expired as 0 or 1 |
 | `receipt_sha256` | SHA-256 of all preceding receipt bytes |
 

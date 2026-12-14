@@ -152,6 +152,16 @@ void verify_complete_archive() {
             "shared replay did not reconcile the archive labels");
     constexpr std::array<std::size_t, 3> dedicated{0, 0, 1};
     auto dedicated_timings = simulate_fifo(result.jobs, costs, dedicated, 2);
+    const auto isolated = simulate_symbol_fifo(result.jobs, costs);
+    for (std::size_t index = 0; index < isolated.size(); ++index) {
+        require(isolated[index].start_ns == dedicated_timings[index].start_ns &&
+                    isolated[index].finish_ns == dedicated_timings[index].finish_ns,
+                "isolated replay differs from dedicated workers on the archive");
+    }
+    const auto isolated_scores = score_lifetimes(result, isolated);
+    require(isolated_scores.eligible[0].finish_ns == 8 &&
+                isolated_scores.eligible[1].finish_ns == 6,
+            "isolated quote clocks differ from the hand calculation");
     const auto dedicated_scores = score_lifetimes(result, dedicated_timings);
     require(dedicated_scores.eligible[1].finish_ns == 6 && dedicated_scores.eligible[1].expired,
             "finishing at the successor arrival must count as expired");
