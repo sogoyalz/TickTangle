@@ -2,20 +2,25 @@
 
 #include <algorithm>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 
 namespace ticktangle {
+namespace {
 
-std::vector<JobTiming> simulate_fifo(
+std::vector<JobTiming> simulate(
     std::span<const ReplayJob> jobs, std::span<const std::uint64_t> costs_ns,
-    std::span<const std::size_t> owners, std::size_t worker_count) {
+    std::span<const std::size_t> owners, std::size_t worker_count,
+    std::optional<ReplayWindow> window) {
     if (worker_count == 0 || jobs.size() != costs_ns.size()) {
         throw std::invalid_argument("invalid worker or service-cost inventory");
     }
 
     std::vector<std::uint64_t> available(worker_count, 0);
     std::vector<JobTiming> timings;
-    timings.reserve(jobs.size());
+    if (!window) {
+        timings.reserve(jobs.size());
+    }
 
     for (std::size_t index = 0; index < jobs.size(); ++index) {
         const auto& job = jobs[index];
@@ -34,10 +39,29 @@ std::vector<JobTiming> simulate_fifo(
             throw std::overflow_error("FIFO completion exceeds the replay clock");
         }
         const auto finish = start + cost;
-        timings.push_back({job, worker, start, finish});
+        if (!window || (job.arrival_ns >= window->begin_ns && job.arrival_ns < window->end_ns)) {
+            timings.push_back({job, worker, start, finish});
+        }
         available[worker] = finish;
     }
     return timings;
+}
+
+} // namespace
+
+std::vector<JobTiming> simulate_fifo(
+    std::span<const ReplayJob> jobs, std::span<const std::uint64_t> costs_ns,
+    std::span<const std::size_t> owners, std::size_t worker_count) {
+    return simulate(jobs, costs_ns, owners, worker_count, std::nullopt);
+}
+
+std::vector<JobTiming> simulate_fifo_window(
+    std::span<const ReplayJob> jobs, std::span<const std::uint64_t> costs_ns,
+    std::span<const std::size_t> owners, std::size_t worker_count, ReplayWindow window) {
+    if (window.begin_ns >= window.end_ns) {
+        throw std::invalid_argument("replay window must have positive duration");
+    }
+    return simulate(jobs, costs_ns, owners, worker_count, window);
 }
 
 } // namespace ticktangle

@@ -21,4 +21,16 @@ struct JobTiming {
     std::span<const ReplayJob> jobs, std::span<const std::uint64_t> costs_ns,
     std::span<const std::size_t> owners, std::size_t worker_count);
 
+struct ReplayWindow {
+    std::uint64_t begin_ns;
+    std::uint64_t end_ns;
+};
+
+// Advance the complete session using the same owners and costs as full replay.
+// Emit only jobs arriving in [begin_ns, end_ns), with their original start and
+// finish times. Earlier jobs warm up the queues, including masked book work.
+[[nodiscard]] std::vector<JobTiming> simulate_fifo_window(
+    std::span<const ReplayJob> jobs, std::span<const std::uint64_t> costs_ns,
+    std::span<const std::size_t> owners, std::size_t worker_count, ReplayWindow window);
+
 } // namespace ticktangle

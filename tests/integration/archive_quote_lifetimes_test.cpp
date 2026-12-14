@@ -140,6 +140,10 @@ void verify_complete_archive() {
     const std::vector<std::uint64_t> costs(result.jobs.size(), 1);
     constexpr std::array<std::size_t, 3> shared{0, 0, 0};
     const auto timings = simulate_fifo(result.jobs, costs, shared, 1);
+    const auto window = simulate_fifo_window(result.jobs, costs, shared, 1, {4, 6});
+    require(window.size() == 4 && window.front().start_ns == 7 &&
+                window.back().job.ordinal == barrier && window.back().finish_ns == 11,
+            "archive window lost premarket and earlier regular-session backlog");
     const auto scores = score_lifetimes(result, timings);
     require(scores.eligible.size() == 2 && scores.expired == 2 && scores.censored == 4 &&
                 scores.eligible[0].barrier_ordinal == barrier &&
