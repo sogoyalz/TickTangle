@@ -1,7 +1,8 @@
-#include "ticktangle/archive_quote_lifetimes.hpp"
+#include "ticktangle/lifetime_scores.hpp"
 
 #include "../support/gzip_fixture.hpp"
 
+#include <array>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
@@ -132,6 +133,30 @@ void verify_complete_archive() {
     require(other.size() == 2 && other[0].barrier.ordinal == other_barrier &&
                 other[0].lifetime_ns() == 2 && other[1].censor == QuoteBoundary::nontrading,
             "one instrument's controls leaked into another book");
+
+    require(result.jobs.size() == result.inventory.displayed_deltas &&
+                result.jobs.front().ordinal == 6 && result.jobs.front().arrival_ns == 2,
+            "archive replay dropped premarket work or included controls");
+    const std::vector<std::uint64_t> costs(result.jobs.size(), 1);
+    constexpr std::array<std::size_t, 3> shared{0, 0, 0};
+    const auto timings = simulate_fifo(result.jobs, costs, shared, 1);
+    const auto scores = score_lifetimes(result, timings);
+    require(scores.eligible.size() == 2 && scores.expired == 2 && scores.censored == 4 &&
+                scores.eligible[0].barrier_ordinal == barrier &&
+                scores.eligible[0].successor_ordinal == successor &&
+                scores.eligible[0].finish_ns == 11 && scores.eligible[0].lifetime_ns == 2,
+            "shared replay did not reconcile the archive labels");
+    constexpr std::array<std::size_t, 3> dedicated{0, 0, 1};
+    auto dedicated_timings = simulate_fifo(result.jobs, costs, dedicated, 2);
+    const auto dedicated_scores = score_lifetimes(result, dedicated_timings);
+    require(dedicated_scores.eligible[1].finish_ns == 6 && dedicated_scores.eligible[1].expired,
+            "finishing at the successor arrival must count as expired");
+    dedicated_timings.pop_back();
+    try {
+        (void)score_lifetimes(result, dedicated_timings);
+        throw std::logic_error("missing timing accepted by label join");
+    } catch (const std::invalid_argument&) {
+    }
 
     archive[archive.size() - 8] ^= 1;
     require_rejected<std::runtime_error>(archive);

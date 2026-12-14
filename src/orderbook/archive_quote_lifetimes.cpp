@@ -35,6 +35,7 @@ void update_eligibility(InstrumentState& state, QuoteStamp stamp, const SessionR
 ArchiveQuoteLifetimes derive_archive_quote_lifetimes(std::istream& archive) {
     std::map<std::uint16_t, InstrumentState> instruments;
     std::optional<std::uint64_t> previous_ns;
+    std::vector<ReplayJob> jobs;
     auto inventory = read_session_archive(archive, [&](std::uint64_t ordinal, const ItchHeader& header,
                                                        auto body, const SessionRegistry& registry,
                                                        const std::optional<OrderDelta>& delta) {
@@ -48,6 +49,7 @@ ArchiveQuoteLifetimes derive_archive_quote_lifetimes(std::istream& archive) {
             auto& state = require_instrument(instruments, locate);
             state.book.apply(*delta);
             state.result.lifetimes.observe(stamp, state.book);
+            jobs.push_back({ordinal, header.timestamp_ns, locate, header.message_type});
             return;
         }
 
@@ -90,7 +92,7 @@ ArchiveQuoteLifetimes derive_archive_quote_lifetimes(std::istream& archive) {
         }
     });
 
-    ArchiveQuoteLifetimes result{inventory, {}};
+    ArchiveQuoteLifetimes result{inventory, {}, std::move(jobs)};
     result.instruments.reserve(instruments.size());
     for (auto& entry : instruments) {
         auto& instrument = entry.second.result;

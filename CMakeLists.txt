@@ -34,17 +34,26 @@ add_library(ticktangle_order_book
 )
 target_link_libraries(ticktangle_order_book PUBLIC ticktangle_decoder)
 
+add_library(ticktangle_simulation
+    src/simulation/fifo_replay.cpp
+    src/simulation/lifetime_scores.cpp
+)
+target_link_libraries(ticktangle_simulation PUBLIC ticktangle_order_book)
+
 add_executable(native_timing benchmarks/native_timing.cpp)
 target_link_libraries(native_timing PRIVATE ticktangle_order_book)
 
 include(CTest)
 if(BUILD_TESTING)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_executable(fifo_replay_test tests/unit/fifo_replay_test.cpp)
+    target_link_libraries(fifo_replay_test PRIVATE ticktangle_simulation)
+    add_test(NAME simulation.fifo_replay COMMAND fifo_replay_test)
     add_test(NAME calibration.synthetic
              COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_native_timing.py"
                      "$<TARGET_FILE:native_timing>")
     add_executable(archive_quote_lifetimes_test tests/integration/archive_quote_lifetimes_test.cpp)
-    target_link_libraries(archive_quote_lifetimes_test PRIVATE ticktangle_order_book ZLIB::ZLIB)
+    target_link_libraries(archive_quote_lifetimes_test PRIVATE ticktangle_simulation ZLIB::ZLIB)
     add_test(NAME orderbook.archive_quote_lifetimes COMMAND archive_quote_lifetimes_test)
 
     add_executable(quote_lifetimes_test tests/unit/quote_lifetimes_test.cpp)

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ticktangle/quote_lifetimes.hpp"
+#include "ticktangle/replay_job.hpp"
 #include "ticktangle/session_inventory.hpp"
 
 namespace ticktangle {
@@ -14,6 +15,7 @@ struct InstrumentQuoteLifetimes {
 struct ArchiveQuoteLifetimes {
     SessionInventory inventory;
     std::vector<InstrumentQuoteLifetimes> instruments;
+    std::vector<ReplayJob> jobs;
 };
 
 // Read one complete session in source order. Uses exchange timestamps as the
