@@ -27,12 +27,19 @@ target_include_directories(ticktangle_decoder PUBLIC include)
 target_compile_features(ticktangle_decoder PUBLIC cxx_std_20)
 target_link_libraries(ticktangle_decoder PRIVATE ZLIB::ZLIB)
 
-add_library(ticktangle_order_book src/orderbook/order_book.cpp)
+add_library(ticktangle_order_book
+    src/orderbook/order_book.cpp
+    src/orderbook/quote_lifetimes.cpp
+)
 target_link_libraries(ticktangle_order_book PUBLIC ticktangle_decoder)
 
 include(CTest)
 if(BUILD_TESTING)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_executable(quote_lifetimes_test tests/unit/quote_lifetimes_test.cpp)
+    target_link_libraries(quote_lifetimes_test PRIVATE ticktangle_order_book)
+    add_test(NAME orderbook.quote_lifetimes COMMAND quote_lifetimes_test)
+
     add_executable(order_book_trace tests/integration/order_book_trace.cpp)
     target_link_libraries(order_book_trace PRIVATE ticktangle_order_book)
     add_test(NAME orderbook.reference
