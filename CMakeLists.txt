@@ -27,8 +27,18 @@ target_include_directories(ticktangle_decoder PUBLIC include)
 target_compile_features(ticktangle_decoder PUBLIC cxx_std_20)
 target_link_libraries(ticktangle_decoder PRIVATE ZLIB::ZLIB)
 
+add_library(ticktangle_order_book src/orderbook/order_book.cpp)
+target_link_libraries(ticktangle_order_book PUBLIC ticktangle_decoder)
+
 include(CTest)
 if(BUILD_TESTING)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_executable(order_book_trace tests/integration/order_book_trace.cpp)
+    target_link_libraries(order_book_trace PRIVATE ticktangle_order_book)
+    add_test(NAME orderbook.reference
+             COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/compare_order_book.py"
+                     "$<TARGET_FILE:order_book_trace>")
+
     add_executable(framing_test tests/unit/framing_test.cpp)
     target_link_libraries(framing_test PRIVATE ticktangle_decoder)
     add_test(NAME decoder.framing COMMAND framing_test)
@@ -49,7 +59,6 @@ if(BUILD_TESTING)
 endif()
 
 if(TICKTANGLE_FUZZ)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_executable(session_fuzz tests/fuzz/session_fuzz.cpp)
     target_link_libraries(session_fuzz PRIVATE ticktangle_decoder)
     target_link_options(session_fuzz PRIVATE -fsanitize=fuzzer)

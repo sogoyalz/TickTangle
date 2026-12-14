@@ -1,4 +1,4 @@
-push #include "ticktangle/session_inventory.hpp"
+#include "ticktangle/session_inventory.hpp"
 
 #include "ticktangle/gzip_archive.hpp"
 #include "ticktangle/order_delta.hpp"
