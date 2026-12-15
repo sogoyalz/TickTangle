@@ -47,6 +47,7 @@ target_link_libraries(ticktangle_attribution PUBLIC ticktangle_simulation)
 add_library(ticktangle_native_replay
     src/replay/clock_probe.cpp
     src/replay/native_replay_window.cpp
+    src/replay/paced_replay.cpp
 )
 target_link_libraries(ticktangle_native_replay PUBLIC ticktangle_order_book PRIVATE Threads::Threads)
 
@@ -88,6 +89,10 @@ if(BUILD_TESTING)
     target_link_libraries(spsc_ring_test PRIVATE ticktangle_native_replay Threads::Threads)
     add_test(NAME replay.spsc_ring COMMAND spsc_ring_test)
     set_tests_properties(replay.spsc_ring PROPERTIES TIMEOUT 60)
+    add_executable(paced_replay_test tests/unit/paced_replay_test.cpp)
+    target_link_libraries(paced_replay_test PRIVATE ticktangle_native_replay)
+    add_test(NAME replay.paced_dispatch COMMAND paced_replay_test)
+    set_tests_properties(replay.paced_dispatch PROPERTIES TIMEOUT 60)
     add_executable(archive_quote_lifetimes_test tests/integration/archive_quote_lifetimes_test.cpp)
     target_link_libraries(archive_quote_lifetimes_test PRIVATE ticktangle_simulation ticktangle_native_replay ZLIB::ZLIB)
     add_test(NAME orderbook.archive_quote_lifetimes COMMAND archive_quote_lifetimes_test)

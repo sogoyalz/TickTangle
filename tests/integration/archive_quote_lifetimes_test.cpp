@@ -1,5 +1,6 @@
 #include "ticktangle/lifetime_scores.hpp"
 #include "ticktangle/native_replay_window.hpp"
+#include "ticktangle/paced_replay.hpp"
 
 #include "../support/gzip_fixture.hpp"
 
@@ -269,6 +270,9 @@ void verify_native_window() {
     const auto long_boundary = apply_prefix(long_prefix, long_prefix.first_measured_job);
     const auto short_end = apply_prefix(short_prefix, short_prefix.jobs.size());
     const auto long_end = apply_prefix(long_prefix, long_prefix.jobs.size());
+    const auto paced = run_paced_replay(short_prefix, 8);
+    require(!paced.first_full_job && paced.completed_jobs == short_prefix.jobs.size(),
+            "initialized archive window did not drain in paced replay");
     for (const auto locate : {1, 2}) {
         require(short_boundary.at(locate).orders() == long_boundary.at(locate).orders() &&
                     short_boundary.at(locate).bids() == long_boundary.at(locate).bids() &&
@@ -277,6 +281,10 @@ void verify_native_window() {
                     short_end.at(locate).bids() == long_end.at(locate).bids() &&
                     short_end.at(locate).asks() == long_end.at(locate).asks(),
                 "window state differs from replay initialized before any orders");
+        require(paced.final_books.at(locate).orders() == long_end.at(locate).orders() &&
+                    paced.final_books.at(locate).bids() == long_end.at(locate).bids() &&
+                    paced.final_books.at(locate).asks() == long_end.at(locate).asks(),
+                "paced replay ended with different orders or levels from serial replay");
     }
     require(!short_end.at(1).orders().contains(3) && !short_end.at(1).orders().contains(4),
             "window did not apply the measured delete or included a job at the end boundary");

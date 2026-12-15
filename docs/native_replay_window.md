@@ -57,12 +57,40 @@ dispatcher publishes indexes and the worker copies them before releasing
 the slots. The two progress counters use separate 128-byte alignment.
 
 `try_push` returns false on full and preserves the published prefix. The
-dispatch loop must stop dispatching, mark the trial invalid, and let the
-worker drain that prefix. `try_pop` returns false on empty and leaves its
-output alone. The ring tests cover both boundaries, repeated storage
-wraparound, and ordered transfer between threads at capacities 1, 2,
-and 64.
+dispatch loop stops dispatching and lets the workers drain that prefix.
+`try_pop` returns false on empty and leaves its output alone. The ring tests
+cover both boundaries, repeated storage wraparound, and ordered transfer
+between threads at capacities 1, 2, and 64.
 
 ```sh
 ctest --preset dev -R replay.spsc_ring
+```
+
+## Paced dispatch
+
+Pass an initialized window and the per-worker ring capacity to
+`run_paced_replay` in `ticktangle/paced_replay.hpp`. It clones the initial
+books, assigns each book a single writer, and waits for the worker threads
+to be ready before choosing a common steady-clock origin. The caller
+dispatches in feed order at the original 1× offsets. Long waits sleep and
+the last 50 µs use clock polling. Overdue jobs go out immediately and
+every later job keeps its original deadline.
+
+The result returns the drained books and timing rows indexed by job, including
+warm-up jobs. Each row records the due offset, actual dispatch attempt,
+pre-publication time, and worker start and finish. Dispatch lag is
+`attempt_ns - due_ns`. The interval from pre-publication to worker start
+includes publication overhead. A full queue sets `first_full_job`, leaves
+worker timestamps empty on that rejected attempt, and returns the books
+after draining the published prefix. Treat that result as an invalid trial.
+Worker exceptions propagate after the threads join.
+
+The synthetic tests force late dispatch and a full ring with a controlled
+clock, then check timing order and prefix drain with live worker threads.
+The archive test compares final orders and price levels against serial
+replay. These checks establish the dispatch contract. Native miss scoring
+and a hardware pacing budget still require validation.
+
+```sh
+ctest --preset dev -R 'replay.paced_dispatch|orderbook.archive_quote_lifetimes'
 ```
