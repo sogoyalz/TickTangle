@@ -219,12 +219,19 @@ def main():
     parser.add_argument("--score-report", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True, help="fresh private path under an ignored directory")
     parser.add_argument("--stress", action="store_true", help="use the extended service-cost sweep")
+    parser.add_argument("--causes", action="store_true", help="explain individual rival jobs in stress mode")
     args = parser.parse_args()
+    if args.causes and not args.stress:
+        parser.error("--causes requires --stress")
     try:
         lock = json.loads(args.lock.read_bytes())
         pin = args.lock_pin.read_text(encoding="ascii").strip()
         score_report = json.loads(args.score_report.read_bytes())
-        write_lock(args.output, evaluate(args.data, lock, pin, args.ledger, score_report, stress=args.stress), private=True)
+        report = evaluate(args.data, lock, pin, args.ledger, score_report, stress=args.stress)
+        if args.causes:
+            from warsaw_stress_causes import analyze
+            report = analyze(report)
+        write_lock(args.output, report, private=True)
     except (ImportError, OSError, AttributeError, KeyError, TypeError, ValueError) as error:
         parser.exit(1, f"{error}\n")
 

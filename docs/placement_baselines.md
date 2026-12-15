@@ -434,3 +434,27 @@ At each cost, isolation uses that same service time. A quote can become
 intrinsically late as cost increases, so recoverable counts can fall.
 The first tested cost with a miss only identifies a sampled setting.
 Avoid pooling counts across costs, maps or tie orders as distinct quotes.
+
+### Diagnosing Warsaw stress misses
+
+Repeat the stress tracer command above with `--stress --causes` and a fresh
+`--output "$d/extended/causes.json"`. This regenerates the traces from the
+frozen inputs and binds the explanation to their report digest.
+
+For each recoverable miss, replay its worker queue after removing individual
+rival jobs. Hold the observed quotes, deadlines, arrival order and service
+cost fixed. Split rivals by whether they had finished at the target arrival.
+The mechanism names identify which whole-group removals rescue the quote.
+Either group can suffice, or jobs from both groups may be required.
+A completed job can still have delayed the target's own earlier updates.
+
+The minimum job count uses the earliest possible worker-ready time for
+each number of rival jobs removed at each prefix. An earlier ready time
+can never hurt a later FIFO finish. The example indices select one
+minimum set in the trace's zero-based preceding-job list. A finish exactly
+at deadline still misses. These hypothetical removals measure interference
+and do not imply that real book updates can be discarded.
+
+Compare maps and tie orders by date, symbol and barrier row within each
+setting. Rival rescue counts can overlap. The distinct barrier count
+deduplicates across all settings. Keep the entire report private.

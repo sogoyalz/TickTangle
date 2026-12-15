@@ -16,6 +16,7 @@ import warsaw_owner_maps as warsaw
 import warsaw_quote_miss_traces as attribution
 import warsaw_quote_misses as scoring
 import warsaw_quote_replay as replay
+import warsaw_stress_causes as causes
 
 
 class WarsawTraceTest(unittest.TestCase):
@@ -93,6 +94,40 @@ class WarsawTraceTest(unittest.TestCase):
         self.assertEqual(traces["scope"], "warsaw_recoverable_miss_traces_stress")
         self.assertEqual(traces["costs_ns"], scores["costs_ns"])
         self.assertEqual(traces["pooled"]["symbol_ascending"]["1024000"]["2"]["hash"]["recoverable_misses"], 0)
+
+    def test_stress_cause_groups_and_deadline_equality(self):
+        jobs = [{"symbol": symbol, "source_row": i, "arrival_ns": 0, "finish_ns": i * 100,
+                 "action": "M", "role_at_barrier": "completed_before_arrival" if i == 1 else "queued_ahead"}
+                for i, symbol in enumerate(("BBB", "AAA", "BBB"), 1)]
+        row = {"symbol": "AAA", "busy_begin_ns": 0, "arrival_ns": 100, "preceding": jobs,
+               "deadline_ns": 300, "finish_ns": 400, "isolated_finish_ns": 200,
+               "minimal_rescuing_sets": [["BBB"]]}
+        result = causes.explain(row, 100)
+        self.assertEqual(result["mechanism"], "both_required")
+        self.assertEqual(result["example_indices"], [0, 2])
+        self.assertFalse(any(job["rescued"] for job in result["individual_effects"]))
+        row["deadline_ns"] = 301
+        result = causes.explain(row, 100)
+        self.assertEqual(result["mechanism"], "either_group")
+        self.assertEqual(result["minimum_rival_jobs"], 1)
+        row["isolated_finish_ns"] += 1
+        with self.assertRaisesRegex(ValueError, "invalid recoverable"):
+            causes.explain(row, 100)
+
+    def test_stress_cause_identity_and_scope(self):
+        args = self.directory, self.lock, self.pin, self.ledger
+        scores = scoring.evaluate(*args, stress=True)
+        traces = attribution.evaluate(*args, scores, stress=True)
+        result = causes.analyze(traces)
+        self.assertEqual(result, causes.analyze(json.loads(json.dumps(traces, sort_keys=True))))
+        self.assertEqual(result["trace_sha256"], traces["report_sha256"])
+        self.assertLess(result["distinct_barriers"], len(result["cases"]))
+        self.assertEqual(sum(s["misses"] for s in result["summary"]), len(result["cases"]))
+        self.assertTrue(any(s["only_this_tie_order"] for s in result["summary"]))
+        self.assertTrue(any(s["only_this_map"] for s in result["summary"]))
+        self.assertEqual(result.pop("report_sha256"), digest(result))
+        with self.assertRaisesRegex(ValueError, "stress traces"):
+            causes.analyze(attribution.evaluate(*args, self.scores))
 
     def test_score_report_checksum_and_reconciliation(self):
         selected = self.scores["sessions"][DAY.isoformat()]["comparisons"]["symbol_ascending"]["300"]["2"]
