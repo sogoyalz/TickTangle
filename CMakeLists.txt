@@ -60,6 +60,9 @@ target_link_libraries(replay_rows PRIVATE ticktangle_attribution)
 add_executable(native_timing benchmarks/native_timing.cpp)
 target_link_libraries(native_timing PRIVATE ticktangle_order_book)
 
+add_executable(native_development_pairs EXCLUDE_FROM_ALL benchmarks/native_development_pairs.cpp)
+target_link_libraries(native_development_pairs PRIVATE ticktangle_native_replay)
+
 include(CTest)
 if(BUILD_TESTING)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)

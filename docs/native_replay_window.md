@@ -110,3 +110,6 @@ and a hardware pacing budget still require validation.
 ```sh
 ctest --preset dev -R 'replay.paced_dispatch|orderbook.archive_quote_lifetimes'
 ```
+
+The [native development gate](native_development_gate.md) records the
+sanitizer runs, warmed synthetic pairs, and the market hardware decision.
