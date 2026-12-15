@@ -181,3 +181,24 @@ four workers, the protocol and input digests, and the fixed target and top
 its canonical `fit_sha256`, and an `owner_sha256` for each map. The top-level
 `lock_sha256` covers the canonical lock body. Publish only the artifacts
 covered by the applicable data terms.
+
+Use the receipt runner's locked Phase 7 mode for the primary and worker-count
+replays at the frozen 300 ns cost. Pass the lock body digest recorded in the
+development manifest before evaluation, which is the `lock_sha256` field.
+Supply a receipt for the verified target archive to resolve daily stock locates.
+The resolver uses its archive digest and directory rows to complete the map.
+
+```sh
+python3 -B python/analysis/replay_receipt.py build/dev/replay_rows \
+  data/evaluation/2025-12-16.gz --cost-ns 300 --workers 2 \
+  --phase7-lock data/development/market-baseline.lock.json \
+  --lock-sha256 "$recorded_lock_sha256" --target-date 2025-12-16 --baseline cpu \
+  --directory-receipt data/evaluation/2025-12-16-directory.tsv \
+  > data/evaluation/2025-12-16-cpu.tsv
+```
+
+The runner checks the recorded lock digest, frozen protocol, evaluation date,
+fit and owner digests, cost, and worker count. The receipt includes the
+resolved owner's map hash and is published only when the replayed archive
+matches the archive identified during resolution. Use the same lock and
+directory receipt with `--baseline hash` to produce the paired receipt.

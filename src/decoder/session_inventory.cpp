@@ -5,9 +5,12 @@
 
 namespace ticktangle {
 
-SessionInventory read_session_archive(std::istream& archive, const SessionSink& sink) {
+SessionInventory read_session_archive(std::istream& archive, const SessionSink& sink,
+                                      MarketHoursRequirement market_hours) {
     SessionInventory inventory;
     SessionRegistry registry;
+    bool saw_market_open = false;
+    bool saw_market_close = false;
 
     read_gzip_archive(archive, [&](const ItchHeader& header, MessageKind kind, auto body) {
         const auto phase = registry.phase();
@@ -21,6 +24,17 @@ SessionInventory read_session_archive(std::istream& archive, const SessionSink& 
             registry.apply(body);
             if (header.message_type == 'R') {
                 ++inventory.registered_instruments;
+            }
+            if (header.message_type == 'S' && market_hours == MarketHoursRequirement::required) {
+                const auto event = body[11];
+                saw_market_open |= event == std::byte{'Q'};
+                saw_market_close |= event == std::byte{'M'};
+                if (event == std::byte{'C'} && !saw_market_open) {
+                    throw std::runtime_error("incomplete scoring session: missing Start of Market Hours (S/Q)");
+                }
+                if (event == std::byte{'C'} && !saw_market_close) {
+                    throw std::runtime_error("incomplete scoring session: missing End of Market Hours (S/M)");
+                }
             }
         } else if (kind == MessageKind::order_delta) {
             const auto* instrument = registry.resolve(header.stock_locate);

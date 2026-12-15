@@ -1,6 +1,7 @@
 #include "ticktangle/lifetime_scores.hpp"
 #include "ticktangle/native_replay_window.hpp"
 #include "ticktangle/paced_replay.hpp"
+#include "ticktangle/session_inventory.hpp"
 
 #include "../support/gzip_fixture.hpp"
 
@@ -330,6 +331,40 @@ void verify_rejected_updates() {
     require_rejected<std::invalid_argument>(gzip(fixture.wire));
 }
 
+void verify_native_market_hours() {
+    constexpr std::array<std::size_t, 2> owners{0, 0};
+    for (const char missing : {'Q', 'M'}) {
+        ArchiveFixture fixture;
+        fixture.event(0, 'O');
+        fixture.directory(1);
+        if (missing != 'Q') {
+            fixture.event(2, 'Q');
+        }
+        fixture.add(3, 1, 1, 'B', 100);
+        if (missing != 'M') {
+            fixture.event(5, 'M');
+        }
+        fixture.event(6, 'C');
+
+        const auto compressed = gzip(fixture.wire);
+        std::istringstream structural(compressed, std::ios::binary);
+        require(reconcile_session_inventory(structural).displayed_deltas == 1,
+                "structural inventory unexpectedly requires market hours");
+
+        std::istringstream replay(compressed, std::ios::binary);
+        const auto label = missing == 'Q' ? "Start of Market Hours (S/Q)" : "End of Market Hours (S/M)";
+        try {
+            (void)prepare_native_replay_window(replay, 2, {3, 4}, owners, 1, 5, 1);
+            throw std::logic_error("native replay initialized without market hours");
+        } catch (const std::runtime_error& error) {
+            const std::string_view message = error.what();
+            require(message.find("(type S): incomplete scoring session: missing ") != std::string_view::npos &&
+                        message.ends_with(label),
+                    "native replay omitted record context or the missing market-hours event");
+        }
+    }
+}
+
 } // namespace
 
 int main() {
@@ -337,6 +372,7 @@ int main() {
         verify_complete_archive();
         verify_operational_halt();
         verify_native_window();
+        verify_native_market_hours();
         verify_rejected_updates();
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

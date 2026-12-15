@@ -29,6 +29,12 @@ using SessionSink = std::function<void(
     std::uint64_t ordinal, const ItchHeader&, std::span<const std::byte>,
     const SessionRegistry&, const std::optional<OrderDelta>&)>;
 
-[[nodiscard]] SessionInventory read_session_archive(std::istream& archive, const SessionSink& sink);
+enum class MarketHoursRequirement { optional, required };
+
+// Replay consumers can require both Start and End of Market Hours while
+// structural inventory readers can still inspect sessions with skipped phases.
+[[nodiscard]] SessionInventory read_session_archive(
+    std::istream& archive, const SessionSink& sink,
+    MarketHoursRequirement market_hours = MarketHoursRequirement::optional);
 
 } // namespace ticktangle

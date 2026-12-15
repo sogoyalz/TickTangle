@@ -6,16 +6,19 @@ import json
 import subprocess
 import sys
 import tempfile
+from datetime import date
 from pathlib import Path
 
 
-def write_receipt(executable, archive, cost_ns, workers, destination, owner_map=None):
+def write_receipt(executable, archive, cost_ns, workers, destination, owner_map=None, *, resolved_map=None):
+    if owner_map is not None and resolved_map is not None:
+        raise ValueError("supply a single placement map")
+    map_bytes = owner_map.read_bytes() if owner_map is not None else resolved_map
     input_digest = hashlib.sha256()
     with (archive.open("rb") as source, tempfile.TemporaryFile() as rows,
           tempfile.TemporaryDirectory() as temporary):
         command = [str(executable.resolve()), str(cost_ns), str(workers)]
-        if owner_map is not None:
-            map_bytes = owner_map.read_bytes()
+        if map_bytes is not None:
             placement = json.loads(map_bytes)
             if placement["schema"] != 1 or placement["workers"] != workers:
                 raise ValueError("placement schema or worker count mismatch")
@@ -55,9 +58,9 @@ def write_receipt(executable, archive, cost_ns, workers, destination, owner_map=
 
         receipt_digest = hashlib.sha256()
         archive_digest = input_digest.hexdigest()
-        version = 5 if owner_map is None else 6
+        version = 5 if map_bytes is None else 6
         header = f"ticktangle_replay_receipt\t{version}\narchive_sha256\t{archive_digest}\n"
-        if owner_map is not None:
+        if map_bytes is not None:
             if archive_digest != placement["archive_sha256"]:
                 raise ValueError("placement was resolved for a different archive")
             header += f"owner_map_sha256\t{hashlib.sha256(map_bytes).hexdigest()}\n"
@@ -77,11 +80,35 @@ def main():
     parser.add_argument("archive", type=Path)
     parser.add_argument("--cost-ns", type=int, required=True)
     parser.add_argument("--workers", type=int, required=True)
-    parser.add_argument("--owner-map", type=Path)
+    placement = parser.add_mutually_exclusive_group()
+    placement.add_argument("--owner-map", type=Path)
+    placement.add_argument("--phase7-lock", type=Path)
+    parser.add_argument("--lock-sha256", help="Phase 7 lock digest recorded before evaluation")
+    parser.add_argument("--target-date", type=date.fromisoformat)
+    parser.add_argument("--baseline", choices=("cpu", "hash"))
+    parser.add_argument("--directory-receipt", type=Path, help="receipt supplying archive identity and stock directory")
     args = parser.parse_args()
+    phase7_options = (args.lock_sha256, args.target_date, args.baseline, args.directory_receipt)
+    if args.phase7_lock is not None and not all(phase7_options):
+        parser.error("--phase7-lock requires --lock-sha256, --target-date, --baseline, and --directory-receipt")
+    if args.phase7_lock is None and any(phase7_options):
+        parser.error("Phase 7 options require --phase7-lock")
     try:
-        write_receipt(args.executable, args.archive, args.cost_ns, args.workers, sys.stdout.buffer, args.owner_map)
-    except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+        resolved_map = None
+        if args.phase7_lock is not None:
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "placement"))
+            from lock_maps import canonical
+            from market_baseline_lock import COST_NS, resolve_market_lock
+
+            if args.cost_ns != COST_NS:
+                raise ValueError("service cost differs from the placement lock")
+            lock = json.loads(args.phase7_lock.read_bytes())
+            resolved = resolve_market_lock(lock, args.lock_sha256, args.baseline, args.workers,
+                                           args.directory_receipt, args.target_date)
+            resolved_map = canonical(resolved) + b"\n"
+        write_receipt(args.executable, args.archive, args.cost_ns, args.workers, sys.stdout.buffer, args.owner_map,
+                      resolved_map=resolved_map)
+    except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError) as error:
         parser.exit(1, f"{error}\n")
 
 

@@ -76,7 +76,7 @@ InitializedReplayWindow prepare_native_replay_window(
             }
             result.jobs.push_back({ordinal, arrival - *origin_ns, worker, *delta});
         }
-    });
+    }, MarketHoursRequirement::required);
 
     if (result.first_measured_job == result.jobs.size()) {
         throw std::invalid_argument("native replay window has no measured jobs");

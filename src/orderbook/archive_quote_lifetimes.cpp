@@ -36,8 +36,6 @@ ArchiveQuoteLifetimes derive_archive_quote_lifetimes(std::istream& archive) {
     std::map<std::uint16_t, InstrumentState> instruments;
     std::optional<std::uint64_t> previous_ns;
     std::vector<ReplayJob> jobs;
-    bool saw_market_open = false;
-    bool saw_market_close = false;
     auto inventory = read_session_archive(archive, [&](std::uint64_t ordinal, const ItchHeader& header,
                                                        auto body, const SessionRegistry& registry,
                                                        const std::optional<OrderDelta>& delta) {
@@ -64,14 +62,6 @@ ArchiveQuoteLifetimes derive_archive_quote_lifetimes(std::istream& archive) {
             update_eligibility(require_instrument(instruments, locate), stamp, registry);
             break;
         case 'S':
-            saw_market_open |= body[11] == std::byte{'Q'};
-            saw_market_close |= body[11] == std::byte{'M'};
-            if (body[11] == std::byte{'C'} && !saw_market_open) {
-                throw std::runtime_error("incomplete scoring session: missing Start of Market Hours (S/Q)");
-            }
-            if (body[11] == std::byte{'C'} && !saw_market_close) {
-                throw std::runtime_error("incomplete scoring session: missing End of Market Hours (S/M)");
-            }
             if (body[11] == std::byte{'Q'} || body[11] == std::byte{'M'} ||
                 body[11] == std::byte{'E'}) {
                 for (auto& entry : instruments) {
@@ -100,7 +90,7 @@ ArchiveQuoteLifetimes derive_archive_quote_lifetimes(std::istream& archive) {
         default:
             break;
         }
-    });
+    }, MarketHoursRequirement::required);
 
     ArchiveQuoteLifetimes result{inventory, {}, std::move(jobs)};
     result.instruments.reserve(instruments.size());

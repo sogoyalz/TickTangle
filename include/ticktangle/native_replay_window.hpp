@@ -32,7 +32,8 @@ struct InitializedReplayWindow {
     [[nodiscard]] bool modeled_prefix_converged() const noexcept;
 };
 
-// Prepare [warmup_begin_ns, measurement.end_ns) from a complete archive.
+// Prepare [warmup_begin_ns, measurement.end_ns) from a complete archive
+// containing Start and End of Market Hours events.
 // Due offsets use the first retained job as zero. The window must include a
 // measured job and fit within max_jobs. The backlog check uses an explicit
 // constant service cost and compares session-start and warm-up-only queues.

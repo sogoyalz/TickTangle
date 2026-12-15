@@ -5,7 +5,7 @@ from collections import Counter
 from datetime import date
 from pathlib import Path
 
-from baselines import TYPES, VENUE, pack, read_receipt, stable_owner
+from baselines import TYPES, VENUE, pack, read_receipt, resolve, stable_owner
 from lock_maps import digest, write_lock
 
 DEVELOPMENT_DATES = tuple(date(2025, 12, day) for day in range(8, 13))
@@ -114,6 +114,34 @@ def fit_market_baselines(receipts):
             "evaluation_dates": [day.isoformat() for day in EVALUATION_DATES],
             "primary_workers": 2, "fits": fits, "targets": list(TARGETS), "top_100": top_100}
     return {**lock, "lock_sha256": digest(lock)}
+
+
+def resolve_market_lock(lock, expected_sha256, method, workers, receipt, evaluation_date):
+    """Resolve a Phase 7 assignment against an independently recorded lock digest."""
+    body = {key: value for key, value in lock.items() if key != "lock_sha256"}
+    if (lock["schema"] != 1 or lock["protocol_sha256"] != PROTOCOL_SHA256 or
+            lock["lock_sha256"] != expected_sha256 or digest(body) != expected_sha256):
+        raise ValueError("invalid Phase 7 lock digest or protocol")
+    if (lock["evaluation_dates"] != [day.isoformat() for day in EVALUATION_DATES] or
+            evaluation_date not in EVALUATION_DATES):
+        raise ValueError("date is outside the Phase 7 evaluation set")
+    if workers not in WORKER_COUNTS or method not in {"cpu", "hash"}:
+        raise ValueError("worker count or placement method is outside the Phase 7 lock")
+
+    entry = lock["fits"][str(workers)]
+    fit = entry["fit"]
+    if (fit["workers"] != workers or fit["seed"] != SEED or fit["costs_ns"] != dict.fromkeys(TYPES, COST_NS) or
+            [row["date"] for row in fit["training"]] != [day.isoformat() for day in DEVELOPMENT_DATES] or
+            digest(fit) != entry["fit_sha256"]):
+        raise ValueError("invalid frozen Phase 7 fit")
+    owner_sha256 = entry["owner_sha256"][method]
+    if digest(fit["maps"][method]) != owner_sha256:
+        raise ValueError("invalid frozen Phase 7 owner map digest")
+
+    assignment = resolve(fit, method, receipt, evaluation_date)
+    resolved = {**assignment, "lock_sha256": expected_sha256,
+                "owner_sha256": owner_sha256, "cost_ns": COST_NS}
+    return {**resolved, "resolved_sha256": digest(resolved)}
 
 
 def main():

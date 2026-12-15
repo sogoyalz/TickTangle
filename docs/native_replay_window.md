@@ -12,7 +12,9 @@ The caller supplies warm-up start, the half-open measurement interval,
 an owner map, a model service cost, and a job limit. The function retains
 only jobs in the warm-up and measurement intervals. It still validates
 the complete archive and book transitions before returning. A missing
-owner, empty measurement, or exceeded job limit fails preparation.
+owner, empty measurement, or exceeded job limit fails preparation. The
+archive must contain both regular-market boundary events (`S/Q` and `S/M`),
+even when the retained window ends before the market closes.
 
 The queue diagnostic compares modeled work remaining at the measurement
 boundary from the complete session prefix and from a cold queue started
