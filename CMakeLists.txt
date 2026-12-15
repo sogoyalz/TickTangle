@@ -60,6 +60,9 @@ target_link_libraries(replay_rows PRIVATE ticktangle_simulation)
 add_executable(native_timing benchmarks/native_timing.cpp)
 target_link_libraries(native_timing PRIVATE ticktangle_order_book)
 
+add_executable(native_archive_timing benchmarks/native_archive_timing.cpp)
+target_link_libraries(native_archive_timing PRIVATE ticktangle_native_replay)
+
 add_executable(native_development_pairs EXCLUDE_FROM_ALL benchmarks/native_development_pairs.cpp)
 target_link_libraries(native_development_pairs PRIVATE ticktangle_native_replay)
 
@@ -90,6 +93,9 @@ if(BUILD_TESTING)
     add_test(NAME calibration.synthetic
              COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_native_timing.py"
                      "$<TARGET_FILE:native_timing>")
+    add_test(NAME calibration.archive
+             COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_archive_timing.py"
+                     "$<TARGET_FILE:native_archive_timing>")
     add_test(NAME replay.clock_probe COMMAND native_clock_probe)
     add_executable(spsc_ring_test tests/unit/spsc_ring_test.cpp)
     target_link_libraries(spsc_ring_test PRIVATE ticktangle_native_replay Threads::Threads)

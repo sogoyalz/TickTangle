@@ -68,5 +68,33 @@ below reports the median and range of absolute relative error across the
 | 1 | Alternate | — | 2.42% [0.79%, 13.75%] |
 | 64 | Alternate | — | 2.09% [0.55%, 3.08%] |
 
-Market calibration still needs representative initialized feed blocks. The
-Phase 7 protocol continues to use its assumed 300 ns per job.
+## Calibration from an ITCH archive
+
+Use a verified development archive and choose the window, maximum job count,
+block size, and chronological training split before collecting timings. Record
+the archive SHA-256, source date, executable revision, and host alongside the
+output. These example window bounds cover 10:00:00 to 10:00:10 ET.
+
+```sh
+cmake --build build/release --target native_archive_timing
+build/release/native_archive_timing 36000000000000 36010000000000 1000000 1024 \
+  < "$development_archive" > "$private_output/timing-blocks.csv"
+python3 -B python/analysis/archive_calibration.py "$private_output/timing-blocks.csv" \
+  --training-blocks 16 > "$private_output/timing-fit.json"
+```
+
+The benchmark reconstructs the window's initial books, validates the whole
+archive, and retains at most the requested number of jobs. It times consecutive
+blocks against copies of the books touched by each block, starting from their
+actual state at the block boundary. It checks final books and the visibility
+checksum against serial replay. Setup, I/O, and the empty-loop diagnostic are
+outside the active measurement. The CSV includes source ordinals, job mix,
+initial order count, and the nine-sample timing range.
+
+The analyzer fits the seven message counts against block medians from the
+chronological training prefix, then reports absolute relative errors for every
+later block. Rank-deficient or nonpositive training estimates leave the fit
+unresolved. The 20% check is descriptive for the selected development window.
+Real market timing measurements remain pending access to the development data.
+Phase 7 continues to use its frozen assumption of 300 ns per job when fitting
+owner maps. [Owner-map workflow](../docs/placement_baselines.md)
