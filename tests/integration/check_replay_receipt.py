@@ -11,7 +11,7 @@ from pathlib import Path
 RUNNER = Path(__file__).resolve().parents[2] / "python" / "analysis" / "replay_receipt.py"
 
 
-from replay_fixture import fixture
+from replay_fixture import fixture, frame
 
 def run(executable, archive, *, cost=1, workers=2, check=True):
     return subprocess.run(
@@ -29,16 +29,17 @@ def expected_receipt(compressed):
         "ticktangle_replay_receipt\t5",
         f"archive_sha256\t{digest}",
         "config\t1\t2\tlocate_mod_workers\texchange_ns_reject_inversions\tordinal_ties\tfull_session",
-        "totals\t10\t1\t5\t1\t1\t1\t1\t0",
+        "totals\t11\t1\t5\t1\t1\t1\t1\t0",
         "message\tA\t5",
         "message\tH\t1",
         "message\tR\t1",
-        "message\tS\t3",
+        "message\tS\t4",
         "owner\t1\t1\tAAPL    ",
+        "exclusion\t1\tnontrading\t1",
         "exclusion\t1\tmissing_side\t1",
         "exclusion\t1\tsession_end\t1",
         "version\t1\t8\t3\t101\t110\t9\t6\t-",
-        "version\t1\t9\t6\t102\t110\t-\t-\tsession_end",
+        "version\t1\t9\t6\t102\t110\t-\t-\tnontrading",
         "job\t5\t1\tA\t1\t2\t2\t3\t2\t3",
         "job\t6\t1\tA\t1\t2\t3\t4\t3\t4",
         "job\t7\t1\tA\t1\t3\t4\t5\t4\t5",
@@ -90,7 +91,7 @@ def main():
                 "receipt mixed up shared and isolated timings")
         require(b"score\t1\t10\t11\t4\t7\t1\t6\t1\tisolation_recoverable" in competed.splitlines(),
                 "shared deadline equality should be an isolation-recoverable miss")
-        require(b"totals\t12\t2\t6\t1\t1\t1\t0\t1" in competed.splitlines(),
+        require(b"totals\t13\t2\t6\t1\t1\t1\t0\t1" in competed.splitlines(),
                 "recoverable miss did not reconcile with archive totals")
         require(b"busy\t10\t0\t2\t3\t6\t7\t6" in competed.splitlines() and
                 b"ahead\t10\t6\t2\t2\t3\tcompleted_before_arrival\t0" in competed.splitlines(),
@@ -100,12 +101,44 @@ def main():
         dedicated = run(executable, copy, workers=2).stdout
         require(b"score\t1\t10\t11\t4\t6\t0\t6\t0\ton_time" in dedicated.splitlines(),
                 "dedicated workers should recover the quote")
-        require(b"totals\t12\t2\t6\t1\t0\t1\t0\t0" in dedicated.splitlines(),
+        require(b"totals\t13\t2\t6\t1\t0\t1\t0\t0" in dedicated.splitlines(),
                 "dedicated workers should have zero isolation-recoverable misses")
+
+        wire = fixture()
+        for event, timestamp, label in ((b"Q", 1, b"Start"), (b"M", 7, b"End")):
+            boundary = frame(b"S", 0, timestamp, event)
+            assert wire.count(boundary) == 1
+            copy.write_bytes(gzip.compress(wire.replace(boundary, b""), mtime=0))
+            result = run(executable, copy, check=False)
+            require(result.returncode != 0 and not result.stdout and
+                    b"ITCH record 10 at uncompressed byte offset " in result.stderr and
+                    b"(type S): incomplete scoring session: missing " + label in result.stderr,
+                    "missing market-hours boundary did not reject with context")
+
+        first_order = frame(b"A", 1, 2, bytes.fromhex("0000000000000001") + b"B" +
+                            bytes.fromhex("0000000a") + b"AAPL    " + bytes.fromhex("00000064"))
+        duplicate_offset = wire.index(first_order) + len(first_order)
+        copy.write_bytes(gzip.compress(wire.replace(first_order, first_order * 2), mtime=0))
+        result = run(executable, copy, check=False)
+        require(result.returncode != 0 and not result.stdout and
+                f"ITCH record 6 at uncompressed byte offset {duplicate_offset} (type A): duplicate live order"
+                .encode("ascii") in result.stderr, "book failure lacked record context")
+
+        last_frame = frame(b"A", 1, 6, bytes(25))
+        last_update = wire.index(last_frame[:13])
+        no_eligible = wire[:last_update] + wire[last_update + len(last_frame):]
+        copy.write_bytes(gzip.compress(no_eligible, mtime=0))
+        require(b"totals\t10\t1\t4\t0\t0\t1\t0\t0" in run(executable, copy).stdout.splitlines(),
+                "complete session with zero eligible quotes should still produce a receipt")
 
         corrupt = bytearray(compressed)
         corrupt[-8] ^= 1
-        for invalid in (bytes(corrupt), compressed[:-1], gzip.compress(fixture()[:-14])):
+        copy.write_bytes(corrupt)
+        result = run(executable, copy, check=False)
+        require(result.returncode != 0 and not result.stdout and
+                b"gzip archive at compressed byte position " in result.stderr,
+                "bad gzip trailer lacked compressed stream context")
+        for invalid in (compressed[:-1], gzip.compress(fixture()[:-14])):
             copy.write_bytes(invalid)
             result = run(executable, copy, check=False)
             require(result.returncode != 0 and not result.stdout, "invalid archive emitted a receipt")

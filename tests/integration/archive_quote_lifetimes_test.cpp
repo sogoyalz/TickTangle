@@ -204,12 +204,13 @@ void verify_operational_halt() {
     fixture.frame('h', 1, 10, "AAPL    QT");
     fixture.add(11, 1, 6, 'B', 104);
     fixture.add(12, 1, 7, 'B', 105);
-    fixture.event(13, 'C');
+    fixture.event(13, 'M');
+    fixture.event(14, 'C');
     const auto result = derive(gzip(fixture.wire));
     const auto& quotes = result.instruments.front().lifetimes.versions();
     require(quotes.size() == 3 && quotes[0].barrier.time_ns == 4 && quotes[0].lifetime_ns() == 2 &&
                 quotes[1].barrier.time_ns == 6 && quotes[1].censor == QuoteBoundary::nontrading &&
-                quotes[2].barrier.time_ns == 12 && quotes[2].censor == QuoteBoundary::session_end,
+                quotes[2].barrier.time_ns == 12 && quotes[2].censor == QuoteBoundary::nontrading,
             "operational halt did not mask quotes independently of trading status");
 }
 

@@ -43,7 +43,8 @@ SessionInventory read_session_archive(std::istream& archive, const SessionSink& 
     });
 
     if (registry.phase() != SessionPhase::closed) {
-        throw std::runtime_error("ITCH archive missing End of Messages");
+        throw std::runtime_error("ITCH archive missing End of Messages after record " +
+                                 std::to_string(inventory.total_messages));
     }
     return inventory;
 }

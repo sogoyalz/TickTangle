@@ -36,7 +36,8 @@ def fixture(with_competitor=False, deadline=6):
         add(3, 3, b"B", 101),
         add(3, 4, b"B", 90),
         add(deadline, 5, b"B", 102),
-        frame(b"S", 0, deadline + 1, b"C"),
+        frame(b"S", 0, deadline + 1, b"M"),
+        frame(b"S", 0, deadline + 2, b"C"),
     ])
 
 

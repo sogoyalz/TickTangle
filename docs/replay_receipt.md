@@ -11,7 +11,9 @@ python3 -B python/analysis/replay_receipt.py build/dev/replay_rows session.gz \
 ctest --preset dev -R simulation.deterministic_receipt
 ```
 
-Use a fresh output path for each run. The receipt describes one full session
+Use a fresh output path for each run. Quote scoring requires both Start and
+End of Market Hours (`S/Q` and `S/M`) inside the session. A valid complete
+session can have zero eligible quotes. The receipt describes one full session
 with a supplied constant service cost and diagnostic worker assignment
 `stock_locate % workers`. Exchange timestamps provide the modeled arrival
 clock. Ties follow source ordinals. Every displayed update advances its
@@ -48,7 +50,10 @@ Message counts sort by type byte. Owners, exclusions, and versions group by
 locate. Within each locate, exclusions follow schema order and versions follow
 barrier order. Jobs follow source order. Scores follow locate and barrier order.
 The runner buffers native output in a temporary file and publishes the receipt
-after successful archive validation, queue replay, and scoring.
+after successful archive validation, queue replay, and scoring. Archive record
+errors report a one-based source ordinal, a zero-based byte offset in the
+inflated stream at the frame length prefix, and the type when available.
+Gzip errors report the position reached in the compressed stream.
 
 A finish at the successor arrival is expired. An expired version is intrinsic
 when it also expires on its isolated clock. It is isolation-recoverable when

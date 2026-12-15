@@ -21,7 +21,7 @@ struct ArchiveQuoteLifetimes {
 // Read one complete session in source order. Uses exchange timestamps as the
 // effective clock and rejects inversions. Regular hours, stock trading state,
 // Nasdaq operational halts, and cross prints determine episode boundaries.
-// Returns instruments in locate order
+// Requires both regular-hours boundaries. Returns instruments in locate order
 // only after all frames and the gzip trailer have been validated.
 [[nodiscard]] ArchiveQuoteLifetimes derive_archive_quote_lifetimes(std::istream& archive);
 

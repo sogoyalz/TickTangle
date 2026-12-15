@@ -7,6 +7,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include "../support/gzip_fixture.hpp"
 
 namespace {
@@ -32,10 +33,12 @@ void read(const std::string& archive, const ticktangle::ArchiveSink& sink) {
     ticktangle::read_gzip_archive(input, sink);
 }
 
-void require_rejected(const std::string& archive) {
+void require_rejected(const std::string& archive, std::string_view diagnostic = {}) {
     try {
         read(archive, [](const auto&, auto, auto) {});
-    } catch (const std::runtime_error&) {
+    } catch (const std::runtime_error& error) {
+        require(std::string_view(error.what()).find(diagnostic) != std::string_view::npos,
+                "archive error did not report the expected context");
         return;
     }
     throw std::logic_error("invalid archive accepted");
@@ -88,6 +91,11 @@ void verify_inventory() {
         ++records;
     });
     require(records == repeats * inventory.size(), "wrong number of classified frames");
+    const auto context = "ITCH record " + std::to_string(records + 1) +
+                         " at uncompressed byte offset " + std::to_string(payload.size());
+    require_rejected(gzip(payload + frame('?', 12)), context + " (type ?): unknown ITCH");
+    require_rejected(gzip(payload + frame('A', 36).substr(0, 3)),
+                     context + " (type A): incomplete ITCH frame");
 }
 
 void verify_integrity_failures() {
@@ -107,7 +115,8 @@ void verify_integrity_failures() {
     require_rejected(good + 'x');
     require_rejected(good + good);
     require_rejected(gzip(""));
-    require_rejected(gzip(payload.substr(0, 1)));
+    require_rejected(gzip(payload.substr(0, 1)),
+                     "ITCH record 1 at uncompressed byte offset 0 (type unknown): incomplete");
     require_rejected(gzip(payload.substr(0, payload.size() - 1)));
     require_rejected(gzip(payload + frame('?', 12)));
     require_rejected(gzip(frame('P', 43)));
