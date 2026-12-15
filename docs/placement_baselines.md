@@ -50,4 +50,26 @@ Use `--costs` with a JSON file containing positive integer costs for
 `A,F,E,C,X,D,U` to fit CPU and peak weights. Training weights default to one
 per job. The replay currently uses a single constant service cost. Hold that
 cost and the worker count fixed when comparing maps. Per-type market service
-calibration, co-burst placement, and held-out market evaluation remain open.
+calibration and held-out market evaluation remain open.
+
+## Experimental co-burst placement
+
+Pass `--co-burst` to `fit` and `--baseline co_burst` to `resolve`.
+The candidate keeps separate sparse work buckets for each training date.
+In decreasing total-work order, it places each symbol on the worker with
+the smallest increase in squared overload. A bucket contributes
+`max(0, assigned_work_ns - bucket_ns)^2`. Ties use assigned work, assigned
+symbol count, then worker ID. The five baseline maps remain available
+under the same fit settings.
+
+The fit records the candidate and CPU objectives in ns² and reports
+whether the objective distinguished any worker choices. If every choice
+has the same objective increment, the remaining tie-breaks reproduce
+CPU placement. The objective measures modeled bucket overload. Quote
+expiration comparisons use FIFO replay on a separate archive.
+
+The synthetic checks cover aligned and shifted bursts, exhaustive objective
+evaluation for a three-symbol fixture, and a full-recomputation greedy
+reference on generated inputs. The candidate remains experimental. The
+held-out market evaluation and the predeclared empirical promotion gate
+remain open.

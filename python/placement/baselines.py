@@ -8,7 +8,10 @@ from collections import Counter
 from datetime import date
 from pathlib import Path
 
+from co_burst import place_co_burst, placement_objective
+
 METHODS = ("hash", "random", "volume", "cpu", "peak")
+PLACEMENT_METHODS = (*METHODS, "co_burst")
 TYPES = "AFECXDU"
 VENUE = "XNAS"
 
@@ -101,20 +104,21 @@ def load_day(path, costs, bucket_ns, open_ns):
         raise ValueError("training receipt inventory does not reconcile")
     for (symbol, _), work in buckets.items():
         daily[symbol]["peak_ns"] = max(work, daily[symbol]["peak_ns"])
-    return daily, archive_hash, receipt_hash
+    return daily, buckets, archive_hash, receipt_hash
 
 
-def fit(training, costs, workers, seed, bucket_ns, open_ns):
+def fit(training, costs, workers, seed, bucket_ns, open_ns, *, include_co_burst=False):
     if not training or not 1 <= workers <= 65535 or seed < 0 or bucket_ns <= 0 or open_ns < 0:
         raise ValueError("invalid training or placement settings")
     if set(costs) != set(TYPES) or any(type(value) is not int or value <= 0 for value in costs.values()):
         raise ValueError("supply positive integer costs for all seven order updates")
 
     features = {}
+    demand = {}
     sources = []
     archives = set()
     for day, path in sorted(training.items()):
-        daily, archive_hash, receipt_hash = load_day(path, costs, bucket_ns, open_ns)
+        daily, buckets, archive_hash, receipt_hash = load_day(path, costs, bucket_ns, open_ns)
         if archive_hash in archives:
             raise ValueError("training archive was supplied more than once")
         archives.add(archive_hash)
@@ -125,6 +129,11 @@ def fit(training, costs, workers, seed, bucket_ns, open_ns):
             feature["count"] += values["count"]
             feature["work_ns"] += values["work_ns"]
             feature["peak_ns"] = max(feature["peak_ns"], values["peak_ns"])
+        if include_co_burst:
+            for symbol in daily:
+                demand.setdefault(symbol, {})
+            for (symbol, bucket), work in buckets.items():
+                demand[symbol][day, bucket] = work
 
     maps = {
         "hash": {symbol: stable_owner(symbol, seed, workers) for symbol in features},
@@ -136,14 +145,24 @@ def fit(training, costs, workers, seed, bucket_ns, open_ns):
     peak_loads = [0] * workers
     for symbol, worker in maps["peak"].items():
         peak_loads[worker] += features[symbol]["peak_ns"]
-    return {"schema": 1, "venue": VENUE, "workers": workers, "seed": seed, "costs_ns": costs,
+    artifact = {"schema": 1, "venue": VENUE, "workers": workers, "seed": seed, "costs_ns": costs,
             "bucket_ns": bucket_ns, "open_ns": open_ns, "training": sources,
             "features": features, "maps": maps, "peak_load_ns_by_worker": peak_loads,
             "peak_headroom_ns_by_worker": [bucket_ns - load for load in peak_loads]}
+    if include_co_burst:
+        owners, objective, discriminated = place_co_burst(demand, workers, bucket_ns)
+        maps["co_burst"] = owners
+        artifact["co_burst"] = {
+            "objective_ns_squared": objective,
+            "cpu_objective_ns_squared": placement_objective(demand, maps["cpu"], bucket_ns),
+            "objective_discriminated": discriminated,
+            "nonempty_symbol_buckets": sum(map(len, demand.values())),
+        }
+    return artifact
 
 
 def resolve(artifact, baseline, receipt, target_date):
-    if artifact["schema"] != 1 or artifact["venue"] != VENUE or baseline not in METHODS:
+    if artifact["schema"] != 1 or artifact["venue"] != VENUE or baseline not in PLACEMENT_METHODS or baseline not in artifact["maps"]:
         raise ValueError("unsupported placement map")
     owners = artifact["maps"][baseline]
     symbols = set()
@@ -190,12 +209,13 @@ def main():
     train.add_argument("--seed", type=int, default=1729)
     train.add_argument("--bucket-ns", type=int, default=100_000)
     train.add_argument("--open-ns", type=int, required=True)
+    train.add_argument("--co-burst", action="store_true", help="include the experimental co-burst map")
     train.add_argument("--costs", type=Path, help="JSON mapping of ITCH types to ns, defaults to one")
     target = commands.add_parser("resolve")
     target.add_argument("artifact", type=Path)
     target.add_argument("target", type=Path)
     target.add_argument("--target-date", type=date.fromisoformat, required=True)
-    target.add_argument("--baseline", choices=METHODS, required=True)
+    target.add_argument("--baseline", choices=PLACEMENT_METHODS, required=True)
     args = parser.parse_args()
 
     try:
@@ -208,7 +228,8 @@ def main():
                     raise ValueError("duplicate training date")
                 training[day] = Path(path)
             costs = json.loads(args.costs.read_text()) if args.costs else dict.fromkeys(TYPES, 1)
-            result = fit(training, costs, args.workers, args.seed, args.bucket_ns, args.open_ns)
+            result = fit(training, costs, args.workers, args.seed, args.bucket_ns, args.open_ns,
+                         include_co_burst=args.co_burst)
         else:
             result = resolve(json.loads(args.artifact.read_text()), args.baseline, args.target, args.target_date)
         json.dump(result, sys.stdout, sort_keys=True, separators=(",", ":"))
