@@ -1,5 +1,6 @@
 """Audit sparse placebo rotations and the development-only sensitivity runner."""
 
+import argparse
 import gzip
 import json
 import subprocess
@@ -11,9 +12,11 @@ from pathlib import Path
 
 from check_placement_baselines import ROOT, co_burst_training_fixture, run
 from replay_fixture import fixture
+from baselines import stable_owner
 from sensitivity import FIVE_MIN_NS, shifted_demand
 
 RUNNER = ROOT / "python" / "placement" / "sensitivity.py"
+LOCK_RUNNER = ROOT / "python" / "placement" / "lock_maps.py"
 
 
 def check_rotations():
@@ -60,6 +63,78 @@ def scale_archive(wire, scale):
     return bytes(wire)
 
 
+def lock_command(*args, check=True):
+    return subprocess.run([sys.executable, "-B", LOCK_RUNNER, *args],
+                          capture_output=True, check=check, timeout=30)
+
+
+def check_lock(executable, directory, report_bytes, training, development_receipt, cost):
+    report_path = directory / "development.json"
+    report_path.write_bytes(report_bytes)
+    lock_path = directory / "placement-lock.json"
+    second_path = directory / "repeat-lock.json"
+    pairs = [["--receipt", args[1], args[2]] for args in training]
+    pairs.append(["--receipt", "2026-01-03", str(development_receipt)])
+    common = ["freeze", str(report_path), "--evaluation-date", "2026-01-04"]
+    command = common + sum(pairs, [])
+    lock_command(*command, "--output", lock_path)
+    lock_command(*common, *sum(reversed(pairs), []), "--output", second_path)
+    frozen = lock_path.read_bytes()
+    assert frozen == second_path.read_bytes()
+    result = lock_command(*command, "--output", lock_path, check=False)
+    assert result.returncode != 0 and lock_path.read_bytes() == frozen
+
+    lock = json.loads(frozen)
+    assert lock["scope"] == "synthetic" and lock["selected_bucket_ns"] == 100_000
+    assert lock["comparator"] == "cpu" and lock["cost_ns"] == cost
+    assert [row["date"] for row in lock["refit"]] == ["2026-01-01", "2026-01-02", "2026-01-03"]
+    assert set(lock["maps"]) == {"hash", "random", "volume", "cpu", "peak", "co_burst"}
+    assert all(len(item["owner_sha256"]) == 64 for item in lock["maps"].values())
+    reduced_path = directory / "baselines-only.json"
+    lock_command(*command, "--baselines-only", "--output", reduced_path)
+    assert "co_burst" not in json.loads(reduced_path.read_bytes())["maps"]
+
+    future_archive = directory / "evaluation.gz"
+    future_wire = fixture(with_competitor=True, deadline=8).replace(b"MSFT    ", b"TSLA    ")
+    future_archive.write_bytes(gzip.compress(scale_archive(future_wire, cost), mtime=0))
+    future_receipt = directory / "evaluation.tsv"
+    future_receipt.write_bytes(run(executable, future_archive, cost=cost).stdout)
+    resolution = ["resolve", lock_path, future_receipt, "--method", "co_burst", "--date"]
+    resolved = lock_command(*resolution, "2026-01-04").stdout
+    assert resolved == lock_command(*resolution, "2026-01-04").stdout
+    owners = json.loads(resolved)
+    assert owners["owners"]["TSLA"] == stable_owner("TSLA", lock["seed"], lock["workers"])
+    assert "TSLA" not in lock["maps"]["co_burst"]["owners"]
+    assert owners["lock_sha256"] == lock["lock_sha256"] and len(owners["owner_sha256"]) == 64
+    owner_path = directory / "locked-owners.json"
+    owner_path.write_bytes(resolved)
+    mapped = run(executable, future_archive, "--owner-map", owner_path, cost=cost).stdout
+    assert b"owner_map_sha256\t" in mapped
+    wrong_cost = run(executable, future_archive, "--owner-map", owner_path, cost=cost + 1, check=False)
+    assert wrong_cost.returncode != 0 and not wrong_cost.stdout
+    assert b"service cost differs" in wrong_cost.stderr
+    assert lock_command(*resolution, "2026-01-05", check=False).returncode
+    owners["owners"]["TSLA"] ^= 1
+    owner_path.write_text(json.dumps(owners))
+    tampered = run(executable, future_archive, "--owner-map", owner_path, cost=cost, check=False)
+    assert tampered.returncode and not tampered.stdout and b"invalid resolved placement digest" in tampered.stderr
+
+    invalid = directory / "invalid-lock.json"
+    replacement = [*pairs[:-1], ["--receipt", "2026-01-03", str(future_receipt)]]
+    altered_refit = lock_command(*common, *sum(replacement, []), "--output", invalid, check=False)
+    assert altered_refit.returncode and b"does not match" in altered_refit.stderr and not invalid.exists()
+    extra = lock_command(*command, "--receipt", "2026-01-04", future_receipt,
+                         "--output", invalid, check=False)
+    assert extra.returncode and not invalid.exists()
+    lock["maps"]["co_burst"]["owners"]["AAPL"] ^= 1
+    invalid.write_text(json.dumps(lock))
+    broken_map = lock_command("resolve", invalid, future_receipt, "--method", "co_burst",
+                              "--date", "2026-01-04", check=False)
+    assert broken_map.returncode and b"invalid placement lock digest" in broken_map.stderr
+    assert lock_path.read_bytes() == frozen
+    return frozen
+
+
 def check_experiment(executable, directory):
     cost = 10_000
     training = []
@@ -102,12 +177,20 @@ def check_experiment(executable, directory):
     early = subprocess.run(command[:-3] + ["2026-01-02", str(target_receipt), str(target)],
                            capture_output=True, timeout=30)
     assert early.returncode and not early.stdout and b"must follow all training dates" in early.stderr
+    return check_lock(executable, directory, result.stdout, training, target_receipt, cost)
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("executable", type=Path)
+    parser.add_argument("--write-demo-lock", type=Path)
+    args = parser.parse_args()
     check_rotations()
     with tempfile.TemporaryDirectory() as temporary:
-        check_experiment(sys.argv[1], Path(temporary))
+        frozen = check_experiment(args.executable, Path(temporary))
+    if args.write_demo_lock is not None:
+        with args.write_demo_lock.open("xb") as output:
+            output.write(frozen)
 
 
 if __name__ == "__main__":

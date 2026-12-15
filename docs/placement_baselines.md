@@ -111,3 +111,45 @@ diagnostics. The synthetic integration test shows sensitivity to a
 half-bucket offset and to the larger bucket, and checks repeat-run
 identity. A gain beyond the shifted controls describes the development
 comparison. Market validation remains open.
+
+## Refit and lock the maps
+
+The lock uses the exact archive and receipt digests from the development
+report. Provide every training and development receipt used in that
+report and list evaluation dates separately. Evaluation archives and
+receipts are only read after the lock is written.
+
+```sh
+python3 -B python/placement/lock_maps.py freeze sensitivity.json \
+  --receipt 2026-01-05 train-1.tsv --receipt 2026-01-06 train-2.tsv \
+  --receipt 2026-01-07 dev-1.tsv --evaluation-date 2026-01-08 \
+  --output placement-lock.json
+
+python3 -B python/placement/lock_maps.py resolve placement-lock.json eval.tsv \
+  --method co_burst --date 2026-01-08 > eval-owners.json
+
+python3 -B python/analysis/replay_receipt.py build/dev/replay_rows eval.gz \
+  --cost-ns 300 --workers 2 --owner-map eval-owners.json > eval-replay.tsv
+```
+
+The lock freezes the service cost, worker count, seed, comparator, and
+bucket settings. Simple baselines refit at the comparator reference
+bucket size. Co-burst refits at the selected anchored size. Use
+`--baselines-only` to omit the experimental map. Each map has a SHA-256
+digest, and the lock binds those maps to the development report and the
+predeclared evaluation dates. The command refuses to overwrite a lock.
+Resolution reads the evaluation directory to apply the frozen owners and
+stable fallback. Replay checks the resolved map digest and locked cost.
+
+[The committed example](../configs/placement.synthetic.lock.json) freezes
+the six maps from the synthetic integration fixture. To regenerate the
+example at a fresh path, run:
+
+```sh
+python3 -B tests/integration/check_placement_sensitivity.py \
+  build/dev/replay_rows --write-demo-lock /tmp/placement-demo.lock.json
+```
+
+Input gzip digests depend on the compressor and determine the receipt and
+lock digests. This checkpoint freezes synthetic evidence. Market-data
+calibration and the empirical candidate promotion gate remain open.

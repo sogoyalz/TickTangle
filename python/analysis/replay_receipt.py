@@ -19,6 +19,13 @@ def write_receipt(executable, archive, cost_ns, workers, destination, owner_map=
             placement = json.loads(map_bytes)
             if placement["schema"] != 1 or placement["workers"] != workers:
                 raise ValueError("placement schema or worker count mismatch")
+            if "lock_sha256" in placement:
+                contents = {key: value for key, value in placement.items() if key != "resolved_sha256"}
+                encoded = json.dumps(contents, sort_keys=True, separators=(",", ":")).encode("ascii")
+                if hashlib.sha256(encoded).hexdigest() != placement["resolved_sha256"]:
+                    raise ValueError("invalid resolved placement digest")
+                if placement["cost_ns"] != cost_ns:
+                    raise ValueError("service cost differs from the placement lock")
             names = placement["owners"]
             owner_rows = Path(temporary) / "owners.tsv"
             with owner_rows.open("w", encoding="ascii", newline="\n") as owner_file:
