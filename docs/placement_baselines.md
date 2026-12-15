@@ -278,3 +278,25 @@ cost, so changing their order leaves the reported wait distribution
 unchanged. The p99 uses the nearest rank across all jobs, including zero
 waits. These are simulated queue metrics based on archived timestamps.
 The report stays in ignored `results/` with owner-only permissions.
+
+### Warsaw cost sensitivity
+
+The cost sweep uses the dates in the private held-out report and applies the
+same frozen CPU and stable-hash maps at each cost. It uses 50, 100, 225, 300,
+375, 600, and 1,000 ns per update, with 600 and 1,000 ns as stress settings.
+The evaluator requires the 300 ns run to reproduce the held-out report
+exactly. The metric definitions and one-worker control are the same as in
+the held-out comparison.
+
+```sh
+python3 -B python/placement/warsaw_held_out.py \
+  --data data/wselob-2017 \
+  --lock results/warsaw/owner-maps.lock.json \
+  --lock-pin results/warsaw/owner-maps.pin \
+  --baseline-report results/warsaw/held-out.json \
+  --output results/warsaw/cost-sensitivity.json
+```
+
+The private report contains every session and cost, both maps' metrics, and
+the paired CPU-minus-hash differences. The cost settings are simulation
+assumptions. Keep the report and its provenance under ignored `results/`.

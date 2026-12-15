@@ -94,10 +94,64 @@ class WarsawHeldOutTest(unittest.TestCase):
         epoch = warsaw.midnight_ns(EVALUATION[0])
         events = {"A": np.array([epoch] * 51), "B": np.array([epoch] * 50)}
         owners = {"A": 1, "B": 1}
-        score = held_out.score(events, owners, 4, 300)
+        score = held_out.score(held_out.ordered_arrivals(events, owners, 4), 300)
         self.assertEqual(score["p99_wait_ns"], 29_700)
         self.assertEqual(score["max_wait_ns"], 30_000)
-        self.assertEqual(score, held_out.score(dict(reversed(list(events.items()))), owners, 4, 300))
+        reversed_groups = held_out.ordered_arrivals(dict(reversed(list(events.items()))), owners, 4)
+        self.assertEqual(score, held_out.score(reversed_groups, 300))
+
+    def test_cost_sweep_uses_frozen_maps_and_matches_scalar_fifo(self):
+        lock, pin, baseline_path, target = (
+            self.directory / name for name in ("fit.json", "fit.pin", "baseline.json", "sweep.json")
+        )
+        baseline = held_out.evaluate(self.directory, self.lock, self.pin, EVALUATION)
+        write_lock(lock, self.lock, private=True)
+        write_lock(baseline_path, baseline, private=True)
+        pin.write_text(self.pin + "\n", encoding="ascii")
+        arguments = ["warsaw_held_out", "--data", str(self.directory), "--lock", str(lock),
+                     "--lock-pin", str(pin), "--baseline-report", str(baseline_path), "--output", str(target)]
+        with patch.object(sys, "argv", arguments):
+            held_out.main()
+        self.assertEqual(S_IMODE(target.stat().st_mode), 0o600)
+        sweep = json.loads(target.read_bytes())
+        self.assertEqual(sweep.pop("report_sha256"), digest(sweep))
+        self.assertEqual(sweep["owner_lock_sha256"], self.pin)
+        self.assertEqual(sweep["baseline_report_sha256"], baseline["report_sha256"])
+        costs = [50, 100, 225, 300, 375, 600, 1000]
+        self.assertEqual(sweep["costs_ns"], costs)
+        self.assertEqual(sweep["stress_costs_ns"], [600, 1000])
+        self.assertEqual(set(sweep["sessions"]), set(baseline["sessions"]))
+        for day in EVALUATION:
+            results = sweep["sessions"][day.isoformat()]
+            self.assertEqual(results["300"], baseline["sessions"][day.isoformat()])
+            self.assertEqual(set(results), {str(cost) for cost in costs})
+            for cost in costs:
+                for workers in warsaw.WORKER_COUNTS:
+                    comparison = results[str(cost)][str(workers)]
+                    maps = self.lock["fits"][str(workers)]["maps"]
+                    for method, owners in maps.items():
+                        self.assertEqual(comparison[method], scalar_score(self.events[day], owners, workers, cost))
+                    self.assertEqual(comparison["cpu_minus_hash"], {
+                        key: value - comparison["hash"][key] for key, value in comparison["cpu"].items()
+                        if key != "jobs"
+                    })
+            self.assertLess(results["50"]["2"]["cpu"]["p99_wait_ns"], results["1000"]["2"]["cpu"]["p99_wait_ns"])
+
+    def test_cost_sweep_rejects_a_mismatched_baseline(self):
+        baseline = held_out.evaluate(self.directory, self.lock, self.pin, EVALUATION)
+        baseline["sessions"][EVALUATION[0].isoformat()]["2"]["cpu"]["jobs"] += 1
+        with self.assertRaisesRegex(ValueError, "baseline report digest"):
+            held_out.evaluate_costs(self.directory, self.lock, self.pin, baseline)
+        baseline.pop("report_sha256")
+        baseline["report_sha256"] = digest(baseline)
+        with self.assertRaisesRegex(ValueError, "300 ns replay differs"):
+            held_out.evaluate_costs(self.directory, self.lock, self.pin, baseline)
+
+        baseline["owner_lock_sha256"] = "0" * 64
+        baseline.pop("report_sha256")
+        baseline["report_sha256"] = digest(baseline)
+        with self.assertRaisesRegex(ValueError, "does not match the frozen lock and cost"):
+            held_out.evaluate_costs(self.directory, self.lock, self.pin, baseline)
 
     def test_rejects_bad_dates_pins_maps_and_sources(self):
         for dates in ((TRAIN,), (TRAIN, *EVALUATION), (EVALUATION[0], EVALUATION[0]), (date(2018, 1, 1),)):
