@@ -7,8 +7,9 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <numeric>
+#include <random>
 #include <stdexcept>
-#include <string_view>
 #include <vector>
 
 namespace {
@@ -18,8 +19,14 @@ using Clock = std::chrono::steady_clock;
 using Nanoseconds = std::chrono::duration<double, std::nano>;
 
 constexpr std::array types{'A', 'F', 'E', 'C', 'X', 'D', 'U'};
-constexpr std::size_t jobs_per_block = 512;
+constexpr std::size_t training_cycles = 2'048;
+constexpr std::size_t holdout_cycles = 512;
+constexpr std::size_t feature_count = 5;
+constexpr std::size_t design_count = 1 << feature_count;
 constexpr std::size_t repetitions = 9;
+using Costs = std::array<double, 6>;
+
+enum class Mix { training, original_holdout, alternate_holdout };
 
 OrderDelta add(std::uint16_t locate, std::uint64_t id, std::uint32_t price,
                OrderSide side = OrderSide::buy, bool attributed = false) {
@@ -46,47 +53,67 @@ struct Block {
     std::vector<OrderBook> books;
     std::vector<OrderDelta> jobs;
     std::array<std::size_t, types.size()> mix{};
-    std::size_t initialized_orders = 0;
+    std::uint64_t expected_visibility = 0;
 
     explicit Block(std::uint16_t symbols) {
         for (std::uint16_t locate = 1; locate <= symbols; ++locate) {
             books.emplace_back(locate);
             books.back().apply(add(locate, 1, 100));
             books.back().apply(add(locate, 2, 110, OrderSide::sell));
-            initialized_orders += 2;
         }
     }
 
     void append(char type, std::uint16_t locate, std::uint64_t id) {
         jobs.push_back(update(type, locate, id));
         ++mix[static_cast<std::size_t>(std::ranges::find(types, type) - types.begin())];
+        // Every lifecycle returns to the same two standing price levels.
+        expected_visibility += type == 'D' ? 210 : type == 'U' ? 212 : 211;
     }
 };
 
-Block make_block(std::uint16_t symbols, char type, std::size_t offset) {
+std::array<bool, feature_count> lifecycle(Mix mix, std::size_t design, std::size_t index, std::size_t offset) {
+    if (mix == Mix::original_holdout) {
+        const auto long_cycle = index % 2 == 0;
+        return {index % 3 == 0, true, true, long_cycle, long_cycle};
+    }
+    if (mix == Mix::alternate_holdout) {
+        return {index % 5 < 3, index % 4 == 0, index % 3 != 0, index % 5 == 1, index % 4 < 3};
+    }
+
+    // Every two-bit group has four equally frequent values. Each design
+    // independently moves its feature between 25% and 75% of lifecycles.
+    const auto phase = (index * 405 + offset * 113) % 1024;
+    std::array<bool, feature_count> features{};
+    for (std::size_t feature = 0; feature < feature_count; ++feature) {
+        const auto levels = (design & (1 << feature)) ? 3U : 1U;
+        features[feature] = ((phase >> (2 * feature)) & 3U) < levels;
+    }
+    return features;
+}
+
+Block make_block(std::uint16_t symbols, Mix mix, std::size_t design, std::size_t offset) {
     Block block(symbols);
-    for (std::size_t index = 0; index < jobs_per_block; ++index) {
-        const auto locate = static_cast<std::uint16_t>(1 + (index + offset) % symbols);
+    const auto cycles = mix == Mix::training ? training_cycles : holdout_cycles;
+    block.jobs.reserve(7 * cycles);
+    for (std::size_t index = 0; index < cycles; ++index) {
+        const auto rotation = mix == Mix::training ? index / symbols : 0;
+        const auto locate = static_cast<std::uint16_t>(1 + (index + offset + rotation) % symbols);
         const auto id = 16 + index * 4;
-        if (type == 'M') {
-            // The holdout alternates add variants and includes two order lifecycles.
-            block.append(index % 3 == 0 ? 'F' : 'A', locate, id);
+        const auto [attributed, execution, priced_execution, cancel, replace] = lifecycle(mix, design, index, offset);
+        block.append(attributed ? 'F' : 'A', locate, id);
+        if (execution) {
             block.append('E', locate, id);
-            block.append('C', locate, id);
-            if (index % 2 == 0) {
-                block.append('X', locate, id);
-                block.append('U', locate, id);
-                block.append('D', locate, id + 1);
-            } else {
-                block.append('D', locate, id);
-            }
-        } else {
-            if (type != 'A' && type != 'F') {
-                block.books[locate - 1].apply(add(locate, id, 101));
-                ++block.initialized_orders;
-            }
-            block.append(type, locate, id);
         }
+        if (priced_execution) {
+            block.append('C', locate, id);
+        }
+        if (cancel) {
+            block.append('X', locate, id);
+        }
+        if (replace) {
+            block.append('U', locate, id);
+        }
+        block.append('D', locate, id + replace);
     }
     return block;
 }
@@ -121,34 +148,15 @@ Measurement measure(Block& block) {
             Nanoseconds(active_end - active_start).count(), visible};
 }
 
-void verify(const Block& block, char type, std::size_t offset, std::uint64_t observed) {
-    std::uint64_t expected_visibility = 0;
-    std::vector<std::uint64_t> extra_qty(block.books.size());
-    for (std::size_t index = 0; index < jobs_per_block; ++index) {
-        const auto symbol = (index + offset) % block.books.size();
-        const bool last_for_symbol = index + block.books.size() >= jobs_per_block;
-        switch (type) {
-        case 'A': case 'F': extra_qty[symbol] += 32; expected_visibility += 211; break;
-        case 'E': extra_qty[symbol] += 28; expected_visibility += 211; break;
-        case 'C': extra_qty[symbol] += 24; expected_visibility += 211; break;
-        case 'X': extra_qty[symbol] += 30; expected_visibility += 211; break;
-        case 'D': expected_visibility += last_for_symbol ? 210 : 211; break;
-        case 'U': extra_qty[symbol] += 16; expected_visibility += 212; break;
-        case 'M': expected_visibility += index % 2 == 0 ? 1266 : 843; break;
-        default: throw std::logic_error("unsupported calibration verification");
-        }
-    }
-    if (observed != expected_visibility) {
+void verify(const Block& block, std::uint64_t observed) {
+    if (observed != block.expected_visibility) {
         throw std::logic_error("calibration visibility checksum disagrees with fixture");
     }
-    for (std::size_t symbol = 0; symbol < block.books.size(); ++symbol) {
-        OrderBook::Levels expected_bids{{100, 32}};
-        if (extra_qty[symbol]) {
-            expected_bids.emplace(type == 'U' ? 102 : 101, extra_qty[symbol]);
-        }
-        if (block.books[symbol].bids() != expected_bids ||
-            block.books[symbol].asks() != OrderBook::Levels{{110, 32}}) {
-            throw std::logic_error("calibration final price levels disagree with fixture");
+    const OrderBook::Levels expected_bids{{100, 32}}, expected_asks{{110, 32}};
+    const OrderBook::Orders expected_orders{{1, {OrderSide::buy, 100, 32}}, {2, {OrderSide::sell, 110, 32}}};
+    for (const auto& book : block.books) {
+        if (book.bids() != expected_bids || book.asks() != expected_asks || book.orders() != expected_orders) {
+            throw std::logic_error("calibration final book disagrees with fixture");
         }
     }
 }
@@ -171,48 +179,74 @@ double clock_min_step() {
     return std::isfinite(minimum) ? minimum : 0;
 }
 
-double sample(std::uint16_t symbols, char type, double clock_step_ns,
-              const std::array<double, types.size()>& fitted) {
+// Each closed lifecycle has one add and one delete. The data identifies
+// their combined costs, while F versus A and the intermediate updates vary.
+Costs fit_costs(const std::array<double, design_count>& training) {
+    std::array<double, feature_count> effects{};
+    double average = 0;
+    for (std::size_t design = 0; design < training.size(); ++design) {
+        const auto per_cycle = training[design] / training_cycles;
+        average += per_cycle;
+        for (std::size_t feature = 0; feature < effects.size(); ++feature) {
+            effects[feature] += (design & (1 << feature)) ? per_cycle : -per_cycle;
+        }
+    }
+    average /= design_count;
+    for (auto& effect : effects) {
+        // The high and low shares differ by 0.5. Both have equal exposure.
+        effect *= 4.0 / design_count;
+        average -= 0.5 * effect;
+    }
+    return {average, average + effects[0], effects[1], effects[2], effects[3], effects[4]};
+}
+
+double sample(std::uint16_t symbols, Mix workload, std::size_t design, double clock_step_ns,
+              const Costs& fitted = {}) {
     std::vector<double> active, empty;
     std::size_t jobs = 0;
-    std::size_t initialized_orders = 0;
     std::array<std::size_t, types.size()> mix{};
     for (std::size_t run = 0; run <= repetitions; ++run) {
-        auto block = make_block(symbols, type, run);
+        auto block = make_block(symbols, workload, design, run);
         const auto measurement = measure(block);
-        verify(block, type, run, measurement.visibility_sum);
+        verify(block, measurement.visibility_sum);
         if (run == 0) {
-            continue; // Warm-up is checked and excluded.
+            continue;
         }
         jobs = block.jobs.size();
-        initialized_orders = block.initialized_orders;
         mix = block.mix;
         active.push_back(measurement.active_ns);
         empty.push_back(measurement.empty_ns);
     }
     const double observed = median(active);
-    std::cout << (type == 'M' ? "holdout" : "train") << ',' << symbols << ',' << type
-              << ',' << jobs << ',' << initialized_orders << ',' << repetitions
+    const bool training = workload == Mix::training;
+    const auto type = training ? 'T' : workload == Mix::original_holdout ? 'M' : 'V';
+    std::cout << (training ? "train" : "holdout") << ',' << symbols << ',' << type
+              << ',' << jobs << ',' << 2 * symbols << ',' << repetitions
               << ',' << clock_step_ns << ',' << median(empty) << ',' << active.front() << ',' << observed
               << ',' << active.back() << ',' << observed / jobs;
-    double predicted = 0;
-    for (std::size_t index = 0; index < types.size(); ++index) {
-        std::cout << ',' << mix[index];
-        predicted += fitted[index] * mix[index];
+    for (const auto count : mix) {
+        std::cout << ',' << count;
     }
-    if (type == 'M') {
-        if (observed > 0 && predicted > 0) {
+    if (training) {
+        std::cout << ",,," << ',' << design << ",,,,,,";
+    } else {
+        const auto predicted = fitted[0] * mix[0] + fitted[1] * mix[1] + fitted[2] * mix[2] +
+                               fitted[3] * mix[3] + fitted[4] * mix[4] + fitted[5] * mix[6];
+        const bool plausible = std::ranges::all_of(fitted, [](double cost) { return cost > 0; });
+        if (observed > 0 && plausible) {
             const double error = std::abs(predicted - observed) / observed;
             std::cout << ',' << predicted << ',' << error
                       << ',' << (error <= 0.20 ? "within" : "outside");
         } else {
             std::cout << ",,,unresolved";
         }
-    } else {
-        std::cout << ",,,";
+        std::cout << ',';
+        for (const auto cost : fitted) {
+            std::cout << ',' << cost;
+        }
     }
     std::cout << '\n';
-    return observed / jobs;
+    return observed;
 }
 
 } // namespace
@@ -224,13 +258,20 @@ int main() {
         std::cout << std::setprecision(17)
                   << "split,symbols,type,jobs,initialized_orders,samples,clock_min_step_ns,empty_median_ns,"
                      "active_min_ns,active_median_ns,active_max_ns,median_ns_per_job,"
-                     "A,F,E,C,X,D,U,predicted_ns,relative_error,synthetic_20pct_check\n";
+                     "A,F,E,C,X,D,U,predicted_ns,relative_error,synthetic_20pct_check,"
+                     "training_design,A_plus_D_ns,F_plus_D_ns,E_ns,C_ns,X_ns,U_ns\n";
+        std::mt19937 random(1729);
         for (const std::uint16_t symbols : {1, 64}) {
-            std::array<double, types.size()> fitted{};
-            for (std::size_t index = 0; index < types.size(); ++index) {
-                fitted[index] = sample(symbols, types[index], clock_step_ns, fitted);
+            std::array<std::size_t, design_count> designs;
+            std::iota(designs.begin(), designs.end(), std::size_t{0});
+            std::ranges::shuffle(designs, random);
+            std::array<double, design_count> measured{};
+            for (const auto design : designs) {
+                measured[design] = sample(symbols, Mix::training, design, clock_step_ns);
             }
-            sample(symbols, 'M', clock_step_ns, fitted);
+            const auto fitted = fit_costs(measured);
+            sample(symbols, Mix::original_holdout, 0, clock_step_ns, fitted);
+            sample(symbols, Mix::alternate_holdout, 0, clock_step_ns, fitted);
         }
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

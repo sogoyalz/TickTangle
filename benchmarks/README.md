@@ -18,27 +18,55 @@ It is reported separately, without subtracting it from the active timings.
 The timed block includes instrument lookup, mutation, and a read of the best
 bid and ask after each job. Order generation, book initialization, state checks,
 and output happen outside the timed block. Each row excludes one warm-up and
-reports nine measured samples. The harness checks a visibility checksum and
-final levels on every run, including warm-up.
+reports nine measured samples. The harness checks a visibility checksum, final
+live orders, and price levels on every run, including warm-up.
 
-Each working set trains per-type costs on homogeneous 512-job blocks. It then
-predicts a separate 2,560-job mix by summing the fitted median costs weighted
-by its type counts. The holdout uses short add-to-delete lifecycles. Training
-and holdout can differ in live-order population even at the same symbol count.
-The receipt reports the absolute relative prediction error and the 20% check.
-Tests verify counts and prediction arithmetic without a timing pass requirement.
+## Mixed-lifecycle fit
 
-## Local synthetic receipt
+The original homogeneous training blocks accumulated live orders during adds
+and removed preloaded orders during deletes. The holdout repeatedly opened and
+closed price levels with one transient order at a time. The new training blocks
+exercise that same book state and allocation pattern. Training and evaluation
+each start with two standing orders per symbol.
 
-A Release run on Darwin arm64 using Apple Clang 21 showed a 41 ns minimum
-observed clock step. Both rows used nine samples and an empty-loop median of
-2,375 ns for the 2,560-job holdout. Values below are rounded from the CSV.
+For each working set of one or 64 symbols, `train` rows cover all 32 combinations
+of low and high shares for `F`, `E`, `C`, `X`, and `U`. Each design runs 2,048
+lifecycles at 25% or 75% exposure to each feature. `training_design` is the bit
+mask in that feature order, with the least significant bit for `F`. Designs run
+in seeded shuffled order. For each feature, the difference in average median
+time per lifecycle between high and low designs is divided by their 0.5 share
+difference. The fit derives a base lifecycle cost by removing the contribution
+of all five features at their average share of 0.5.
 
-| Symbols | Active minimum, median, maximum (ns) | Predicted block (ns) | Relative error | Check |
-|---:|---:|---:|---:|---|
-| 1 | 68,958 / 81,167 / 159,917 | 60,250 | 25.77% | Outside |
-| 64 | 78,375 / 79,167 / 81,083 | 72,645 | 8.24% | Within |
+Each lifecycle has one `A` or `F` and one `D`. The training variation identifies
+the combined costs `A_plus_D_ns` and `F_plus_D_ns`. The other coefficients are
+incremental `E`, `C`, `X`, and `U` costs in these mixed blocks. The resulting
+model applies to closed synthetic lifecycles with this working set. It does
+not provide separate measurements for adds and deletes or for messages in
+larger live books.
 
-These measurements are specific to the synthetic fixtures and the local
-machine. Market-data calibration, replay-map sensitivity, and a review of the
-research gate require representative initialized feed blocks.
+The original 2,560-job holdout is `M`. The independent `V` holdout changes the
+message mix and has 1,980 jobs. The benchmark fits once per working set from the
+training medians, then predicts both held-back blocks using their message counts.
+The receipt reports absolute relative error against the observed block median
+and the unchanged 20% check. A nonpositive estimate or observed duration gives
+an `unresolved` row. CTest reconstructs coefficients and predictions from the
+training rows and checks the measured status without a wall-time pass requirement.
+
+## Release verification
+
+Twenty paired launches on macOS arm64 with Apple Clang 21 alternated which
+executable ran first. The previous executable is the homogeneous model at
+commit `103bd42`. The new model passed all 80 held-back checks. Each cell
+below reports the median and range of absolute relative error across the
+20 runs.
+
+| Symbols | Holdout | Homogeneous fit | Mixed fit |
+|---:|---|---:|---:|
+| 1 | Original | 37.41% [33.39%, 40.12%] | 2.26% [0.15%, 10.78%] |
+| 64 | Original | 21.25% [18.09%, 26.07%] | 2.54% [1.02%, 5.15%] |
+| 1 | Alternate | — | 2.42% [0.79%, 13.75%] |
+| 64 | Alternate | — | 2.09% [0.55%, 3.08%] |
+
+Market calibration still needs representative initialized feed blocks. The
+Phase 7 protocol continues to use its assumed 300 ns per job.
