@@ -2,6 +2,9 @@
 
 This is a proposed protocol, not a completed preregistration. Timestamp and hash the final version with the code, the [cost model](05_PHASE_ZERO.md), exclusions, map and endpoint before opening held-out outcomes. [Definitions](03_RESEARCH_FORMULATION.md) · [data roles](04_DATASET_GUIDE.md).
 
+The [frozen Phase 7 protocol](docs/analysis_protocol_v1.md) is the governing
+analysis for the reduced model-only route.
+
 ## Scope and pairing
 
 Default: entire decoded Nasdaq session from initialization, all supported displayed-book instruments as workload; continuous 09:30–16:00 ET regular-book price versions as outcomes after filters. Keep jobs outside scored intervals for state and carry. Label early 09:30–10:00, middle 10:00–15:30, late 15:30–16:00; exclude auction crosses themselves. Reduced plan: predeclare the exact pilot windows and targets, retain all competing service jobs, restrict inference to them. No retrospective universe selection. If target list changes, version the protocol before opening test data.
