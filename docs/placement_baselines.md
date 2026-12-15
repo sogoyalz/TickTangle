@@ -153,3 +153,31 @@ python3 -B tests/integration/check_placement_sensitivity.py \
 Input gzip digests depend on the compressor and determine the receipt and
 lock digests. This checkpoint freezes synthetic evidence. Market-data
 calibration and the empirical candidate promotion gate remain open.
+
+## Phase 7 market baseline lock
+
+The [frozen protocol](analysis_protocol_v1.md) uses a separate fitter for
+the five December 8–12, 2025 development receipts. It streams each receipt
+once, verifies its digest and reconciles job counts against its inventory.
+The fit uses job totals by symbol and needs no time buckets or quote outcomes.
+Verify the source archive and its session date before supplying each receipt.
+The receipt hash verifies its bytes, while the session date comes from the
+source provenance and the supplied date label.
+
+```sh
+python3 -B python/placement/market_baseline_lock.py \
+  --receipt 2025-12-08 data/development/2025-12-08.tsv \
+  --receipt 2025-12-09 data/development/2025-12-09.tsv \
+  --receipt 2025-12-10 data/development/2025-12-10.tsv \
+  --receipt 2025-12-11 data/development/2025-12-11.tsv \
+  --receipt 2025-12-12 data/development/2025-12-12.tsv \
+  --output data/development/market-baseline.lock.json
+```
+
+Create the output in private storage. The fitter refuses to replace an
+existing lock. It records CPU and stable-hash assignments for one, two and
+four workers, the protocol and input digests, and the fixed target and top
+100 lists. Each `fits` entry contains the baseline resolver's `fit` artifact,
+its canonical `fit_sha256`, and an `owner_sha256` for each map. The top-level
+`lock_sha256` covers the canonical lock body. Publish only the artifacts
+covered by the applicable data terms.
