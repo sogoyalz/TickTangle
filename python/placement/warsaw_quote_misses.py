@@ -1,9 +1,12 @@
 """Score private Warsaw quote lifetimes against frozen placement maps."""
 
+from __future__ import annotations
+
 import argparse
 import json
 from collections import Counter
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
@@ -20,6 +23,24 @@ TIE_ORDERS = ("symbol_ascending", "symbol_descending")
 CENSOR_REASONS = {"book_reset", "locked_or_crossed", "missing_side", "window_end", "zero_price"}
 LEDGER_HEADER = (["ticktangle_warsaw_quote_ledger", "1"], ["dataset_doi", DATASET_DOI],
                  ["venue", VENUE], ["price_ticks_per_pln", "10000"])
+
+
+@dataclass
+class SessionJobs:
+    arrivals: np.ndarray
+    barriers: np.ndarray
+    deadlines: np.ndarray
+    source_rows: np.ndarray
+    actions: np.ndarray | None
+
+
+@dataclass
+class WorkerQueue:
+    arrivals: np.ndarray
+    positions: dict
+    worker: int
+    symbols: list
+    source_order: np.ndarray
 
 
 def read_ledger(path):
@@ -98,9 +119,10 @@ def read_ledger(path):
     return dates, sessions, sha256
 
 
-def join_jobs(archive, path, instrument, day, section):
+def join_jobs(archive, path, instrument, day, section, *, include_actions=False):
     times = []
     ordinals = []
+    action_chunks = []
     previous_rows = 0
 
     def collect(rows):
@@ -108,13 +130,15 @@ def join_jobs(archive, path, instrument, day, section):
         supported = rows["action_type"] != RESET.encode("ascii")
         times.append(rows["time"][supported].astype(np.int64, copy=False))
         ordinals.append(np.flatnonzero(supported) + previous_rows + 1)
+        if include_actions:
+            action_chunks.append(rows["action_type"][supported])
         previous_rows += len(rows)
 
-    actions = read_stock_session(archive, path, instrument, day, consume_rows=collect)
+    action_counts = read_stock_session(archive, path, instrument, day, consume_rows=collect)
     arrivals, source_rows = np.concatenate(times), np.concatenate(ordinals)
     start, end = section["window"]
     window_jobs = np.searchsorted(arrivals, end) - np.searchsorted(arrivals, start)
-    if actions != section["action"] or window_jobs != section["window_jobs"]:
+    if action_counts != section["action"] or window_jobs != section["window_jobs"]:
         raise ValueError("quote ledger and archive job counts disagree")
 
     def find(rows, timestamps):
@@ -129,7 +153,8 @@ def join_jobs(archive, path, instrument, day, section):
     eligible = successor != 0
     barriers = find(barrier, time)[eligible]
     find(successor[eligible], deadline[eligible])
-    return arrivals, barriers, deadline[eligible]
+    actions = np.concatenate(action_chunks) if include_actions else None
+    return SessionJobs(arrivals, barriers, deadline[eligible], source_rows, actions)
 
 
 def worker_queues(jobs, barriers, owners, workers, reverse):
@@ -148,16 +173,16 @@ def worker_queues(jobs, barriers, owners, workers, reverse):
         for symbol in symbols:
             positions[symbol] = ranks[offset + barriers[symbol]]
             offset += jobs[symbol].size
-        queues.append((arrivals[order], positions))
+        queues.append(WorkerQueue(arrivals[order], positions, worker, symbols, order))
     return queues
 
 
 def shared_finishes(queues, cost):
     finishes = {}
-    for arrivals, positions in queues:
-        waiting = fifo_waits(arrivals, cost)
-        for symbol, index in positions.items():
-            finishes[symbol] = arrivals[index] + waiting[index] + cost
+    for queue in queues:
+        waiting = fifo_waits(queue.arrivals, cost)
+        for symbol, index in queue.positions.items():
+            finishes[symbol] = queue.arrivals[index] + waiting[index] + cost
     return finishes
 
 
@@ -220,27 +245,39 @@ def score_session(jobs, barriers, deadlines, sections, fits, pooled):
     return report
 
 
+@contextmanager
+def open_stocks(data):
+    with ExitStack() as stack:
+        stocks = {}
+        for symbol, (instrument, sha256) in ORDER_FILES.items():
+            path = data / f"{symbol}_lob_2017_zlib.h5"
+            stocks[symbol] = (stack.enter_context(open_stock(path, sha256)), path, instrument)
+        yield stocks
+
+
+def join_day(stocks, day, sections, *, include_actions=False):
+    jobs = {}
+    for symbol, (archive, path, instrument) in stocks.items():
+        try:
+            jobs[symbol] = join_jobs(archive, path, instrument, day, sections[symbol], include_actions=include_actions)
+        except ValueError as error:
+            raise ValueError(f"{day}, {symbol}: {error}") from error
+    return jobs
+
+
 def evaluate(data, lock, pin, ledger):
     dates, sections, ledger_sha256 = read_ledger(ledger)
     validate_lock(lock, pin, dates)
     sessions = {}
     pooled = {(tie, str(cost), str(workers), symbol): Counter()
               for tie in TIE_ORDERS for cost in COST_GRID_NS for workers in WORKER_COUNTS for symbol in ORDER_FILES}
-    with ExitStack() as stack:
-        stocks = {}
-        for symbol, (instrument, sha256) in ORDER_FILES.items():
-            path = data / f"{symbol}_lob_2017_zlib.h5"
-            stocks[symbol] = (stack.enter_context(open_stock(path, sha256)), path, instrument)
+    with open_stocks(data) as stocks:
         for day in dates:
             daily = {symbol: sections[day, symbol] for symbol in stocks}
-            jobs, barriers, deadlines = {}, {}, {}
-            for symbol, (archive, path, instrument) in stocks.items():
-                try:
-                    jobs[symbol], barriers[symbol], deadlines[symbol] = join_jobs(
-                        archive, path, instrument, day, daily[symbol]
-                    )
-                except ValueError as error:
-                    raise ValueError(f"{day}, {symbol}: {error}") from error
+            inputs = join_day(stocks, day, daily)
+            jobs = {symbol: rows.arrivals for symbol, rows in inputs.items()}
+            barriers = {symbol: rows.barriers for symbol, rows in inputs.items()}
+            deadlines = {symbol: rows.deadlines for symbol, rows in inputs.items()}
             sessions[day.isoformat()] = {
                 "jobs": sum(times.size for times in jobs.values()),
                 "censor_reasons": {symbol: section["censored"] for symbol, section in daily.items()},

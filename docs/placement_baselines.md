@@ -374,3 +374,33 @@ python3 -B python/placement/warsaw_quote_misses.py \
 
 Keep the report, ledger, and owner maps under ignored `results/`. The scorer
 writes the complete report with owner-only permissions.
+
+### Tracing Warsaw recoverable misses
+
+Trace every recoverable miss in the private score report. Use the same
+owner maps, cost grid, worker counts, and two tie orders as in scoring.
+The trace starts at the first job in the barrier's uninterrupted worker
+busy period. Each preceding job identifies its stock, source row, action,
+arrival, service interval, and remaining work when the barrier arrives.
+Jobs that finished earlier can still have delayed jobs ahead of the barrier.
+
+Replay the busy period once per rival with that stock's jobs removed.
+Each result reports the barrier's finish advance and whether it finishes
+strictly before the deadline. The report also lists the smallest sets
+under inclusion whose removal rescues the quote. Multiple rival
+removals can rescue the same miss, so pooled per-rival rescue counts
+can overlap. Removing all rivals must reproduce the isolated finish.
+
+```sh
+python3 -B python/placement/warsaw_quote_miss_traces.py \
+  --data data/wselob-2017 \
+  --lock results/warsaw/owner-maps.lock.json \
+  --lock-pin results/warsaw/owner-maps.pin \
+  --ledger results/warsaw/quote-lifetimes.tsv \
+  --score-report results/warsaw/quote-misses.json \
+  --output results/warsaw/quote-miss-traces.json
+```
+
+The scorer reconciles trace counts with the original scores for each
+stock, day, and replay setting. The report remains under ignored
+`results/` with owner-only permissions.
