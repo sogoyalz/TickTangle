@@ -77,3 +77,29 @@ within a witness. A rescue requires a shared miss and a finish strictly before
 the deadline after removal. Report each rival's effects individually. Several
 rivals can independently rescue the same quote, and some quotes can require
 multiple removals before any rescue is possible.
+
+## Full-session resource use
+
+`replay_rows` reads the compressed archive once. Shared and isolated FIFO
+clocks advance as jobs arrive. The engine saves job timings and finalized
+quote history in private temporary files, with a fixed-size block buffer per
+instrument. It reads the history back in receipt order after archive
+validation. Busy-period witnesses scan the saved worker prefix with one clock
+per rival, so even a long busy period does not require a job-sized memory
+buffer.
+
+Set `TMPDIR` to a private directory on a disk with sufficient free space.
+Scratch files are unlinked as soon as they are opened and cleaned up when
+their handles close. Budget disk space for the binary history, the receipt
+runner's staged TSV, and the destination receipt. RAM still depends on live
+orders, instrument count, and worker count. Disk use grows with job and
+quote row counts.
+
+A Release comparison against the previous replay executable on macOS arm64
+produced identical native TSV bytes for all three synthetic workloads. Peak
+resident memory fell from about 140 MiB to 5 MiB for one million depth jobs,
+from 556 MiB to 5 MiB for four million depth jobs, and from 345 MiB to 5 MiB
+for one million jobs with frequent quote changes. A separate fixture with
+three interleaved instruments and a busy prefix over 1,000 jobs checks the
+pre-change output digest in CTest. Full market sessions still need a resource
+check using their actual live books and output sizes.

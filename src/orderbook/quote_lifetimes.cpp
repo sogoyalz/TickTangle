@@ -1,8 +1,19 @@
 #include "ticktangle/quote_lifetimes.hpp"
 
 #include <stdexcept>
+#include <utility>
 
 namespace ticktangle {
+
+QuoteLifetimes::QuoteLifetimes(QuoteVersionSink sink) : sink_(std::move(sink)) {}
+
+void QuoteLifetimes::emit(QuoteVersion version) {
+    if (sink_) {
+        sink_(version, pending_->timing);
+    } else {
+        versions_.push_back(version);
+    }
+}
 
 std::optional<std::uint64_t> QuoteVersion::lifetime_ns() const noexcept {
     if (!successor) {
@@ -30,7 +41,7 @@ void QuoteLifetimes::flush_group() {
     }
     if (previous_ && *previous_ != group_->prices) {
         if (pending_) {
-            versions_.push_back({pending_->prices, pending_->stamp, group_->stamp, std::nullopt});
+            emit({pending_->prices, pending_->stamp, group_->stamp, std::nullopt});
         }
         pending_ = group_;
     }
@@ -40,7 +51,7 @@ void QuoteLifetimes::flush_group() {
 
 void QuoteLifetimes::end_episode(QuoteBoundary boundary) {
     if (pending_) {
-        versions_.push_back({pending_->prices, pending_->stamp, std::nullopt, boundary});
+        emit({pending_->prices, pending_->stamp, std::nullopt, boundary});
     }
     ++exclusions_[static_cast<std::size_t>(boundary)];
     previous_.reset();
@@ -61,7 +72,7 @@ void QuoteLifetimes::auction_boundary(QuoteStamp stamp) {
     end_episode(QuoteBoundary::auction);
 }
 
-void QuoteLifetimes::observe(QuoteStamp stamp, const OrderBook& book) {
+void QuoteLifetimes::observe(QuoteStamp stamp, const OrderBook& book, QuoteTiming timing) {
     advance(stamp);
     if (!trading_) {
         ++exclusions_[static_cast<std::size_t>(QuoteBoundary::nontrading)];
@@ -81,13 +92,14 @@ void QuoteLifetimes::observe(QuoteStamp stamp, const OrderBook& book) {
         end_episode(QuoteBoundary::locked_or_crossed);
         return;
     }
-    group_ = Snapshot{prices, stamp};
+    group_ = Snapshot{prices, stamp, timing};
 }
 
 void QuoteLifetimes::finish() {
     if (!finished_) {
         flush_group();
         end_episode(QuoteBoundary::session_end);
+        sink_ = {};
         finished_ = true;
     }
 }

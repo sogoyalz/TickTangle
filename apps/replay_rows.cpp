@@ -1,11 +1,11 @@
-#include "ticktangle/busy_period.hpp"
-#include "ticktangle/lifetime_scores.hpp"
+#include "replay_history.hpp"
 
 #include <array>
 #include <charconv>
 #include <fstream>
 #include <iostream>
 #include <locale>
+#include <map>
 #include <stdexcept>
 #include <string_view>
 #include <unordered_map>
@@ -43,6 +43,114 @@ std::unordered_map<std::string, std::size_t> read_owners(const char* path, std::
     return owners;
 }
 
+void write_busy_period(ReplayHistory& history, const ReplayVersionRow& witness) {
+    const auto index = witness.timing.job_index;
+    const auto barrier = history.job_at(index);
+    const auto begin = history.job_at(barrier.busy_begin).start_ns;
+    const auto target = barrier.job.stock_locate;
+    const auto worker = history.owner(target);
+    const auto arrival = barrier.job.arrival_ns;
+    const auto ordinal = barrier.job.ordinal;
+    const auto finish = witness.timing.finish_ns;
+    const auto deadline = witness.version.successor->time_ns;
+    std::cout << "busy\t" << ordinal << '\t' << worker << '\t' << begin << '\t' << arrival << '\t'
+              << barrier.start_ns << '\t' << finish << '\t' << witness.timing.isolated_finish_ns << '\n';
+
+    std::map<std::uint16_t, std::uint64_t> removals;
+    auto shared_ready = begin;
+    auto isolated_ready = begin;
+    const auto complete = [&](auto ready, auto due) { return std::max(ready, due) + history.cost_ns; };
+    history.for_each_job(barrier.busy_begin, index, [&](const ReplayJobRow& preceding) {
+        const auto locate = preceding.job.stock_locate;
+        if (history.owner(locate) != worker) {
+            return;
+        }
+        const auto end = preceding.start_ns + history.cost_ns;
+        const auto role = end <= arrival ? "completed_before_arrival" :
+                          preceding.start_ns < arrival ? "in_service" : "queued_ahead";
+        const auto remaining = end > arrival ? end - std::max(preceding.start_ns, arrival) : 0;
+        std::cout << "ahead\t" << ordinal << '\t' << preceding.job.ordinal << '\t' << locate << '\t'
+                  << preceding.start_ns << '\t' << end << '\t' << role << '\t' << remaining << '\n';
+
+        if (locate == target) {
+            isolated_ready = complete(isolated_ready, preceding.job.arrival_ns);
+        } else {
+            // Before the rival's first job, removing it leaves the shared prefix unchanged.
+            removals.try_emplace(locate, shared_ready);
+        }
+        for (auto& [rival, ready] : removals) {
+            if (rival != locate) {
+                ready = complete(ready, preceding.job.arrival_ns);
+            }
+        }
+        shared_ready = end;
+    });
+    if (complete(isolated_ready, arrival) != witness.timing.isolated_finish_ns) {
+        throw std::logic_error("busy-period replay disagrees with full isolation");
+    }
+    for (const auto& [rival, ready] : removals) {
+        const auto result = complete(ready, arrival);
+        std::cout << "remove\t" << ordinal << '\t' << rival << '\t' << result << '\t' << finish - result
+                  << '\t' << (result < deadline) << '\n';
+    }
+}
+
+void write_versions(ReplayHistory& history, const ticktangle::InstrumentQuoteLifetimes& instrument) {
+    using ticktangle::QuoteBoundary;
+    constexpr std::array boundary_names{"nontrading", "auction", "missing_side",
+                                         "zero_price", "locked_or_crossed", "session_end"};
+    static_assert(boundary_names.size() == static_cast<std::size_t>(QuoteBoundary::count));
+    const auto locate = instrument.stock_locate;
+    std::cout << "owner\t" << locate << '\t' << history.owner(locate) << '\t' << instrument.padded_symbol << '\n';
+    for (std::size_t reason = 0; reason < boundary_names.size(); ++reason) {
+        if (const auto count = instrument.lifetimes.exclusions(static_cast<QuoteBoundary>(reason)); count != 0) {
+            std::cout << "exclusion\t" << locate << '\t' << boundary_names[reason] << '\t' << count << '\n';
+        }
+    }
+    history.for_each_version(locate, [&](const ReplayVersionRow& row) {
+        const auto& version = row.version;
+        std::cout << "version\t" << locate << '\t' << version.barrier.ordinal << '\t' << version.barrier.time_ns
+                  << '\t' << version.prices.bid_ticks << '\t' << version.prices.ask_ticks << '\t';
+        if (version.successor) {
+            std::cout << version.successor->ordinal << '\t' << version.successor->time_ns << "\t-\n";
+        } else {
+            std::cout << "-\t-\t" << boundary_names.at(static_cast<std::size_t>(version.censor.value())) << '\n';
+        }
+    });
+}
+
+void write_scores(ReplayHistory& history, const std::vector<ticktangle::InstrumentQuoteLifetimes>& instruments) {
+    constexpr std::array outcomes{"on_time", "intrinsic", "isolation_recoverable"};
+    constexpr std::size_t witness_limit = 8;
+    std::array<std::size_t, 3> witness_counts{};
+    std::vector<ReplayVersionRow> witnesses;
+    for (const auto& instrument : instruments) {
+        history.for_each_version(instrument.stock_locate, [&](const ReplayVersionRow& row) {
+            const auto& version = row.version;
+            if (!version.successor) {
+                return;
+            }
+            const auto finish = row.timing.finish_ns;
+            const auto own = row.timing.isolated_finish_ns;
+            const auto deadline = version.successor->time_ns;
+            const auto outcome = ticktangle::classify_lifetime(finish, own, deadline);
+            const auto label = static_cast<std::size_t>(outcome);
+            const auto expired = outcome != ticktangle::QuoteOutcome::on_time;
+            std::cout << "score\t" << instrument.stock_locate << '\t' << version.barrier.ordinal << '\t'
+                      << version.successor->ordinal << '\t' << deadline - version.barrier.time_ns << '\t'
+                      << finish << '\t' << expired << '\t' << own << '\t' << finish - own << '\t'
+                      << outcomes.at(label) << '\n';
+            if (expired && witness_counts[label] < witness_limit) {
+                ++witness_counts[label];
+                witnesses.push_back(row);
+            }
+        });
+    }
+    for (const auto& witness : witnesses) {
+        write_busy_period(history, witness);
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -58,118 +166,49 @@ int main(int argc, char** argv) {
 
         std::ios::sync_with_stdio(false);
         std::cout.imbue(std::locale::classic());
-        const auto archive = ticktangle::derive_archive_quote_lifetimes(std::cin);
-        std::vector<std::size_t> owners;
-        if (!archive.instruments.empty()) {
-            owners.resize(static_cast<std::size_t>(archive.instruments.back().stock_locate) + 1);
-        }
         const bool explicit_map = argc == 4;
         const auto named_owners = explicit_map ? read_owners(argv[3], workers) :
                                                std::unordered_map<std::string, std::size_t>{};
+        ReplayHistory history(workers, cost_ns);
+        const ticktangle::ArchiveQuoteSink sink{
+            [&](std::uint16_t locate, const std::string& padded_symbol) {
+                const auto symbol = padded_symbol.substr(0, padded_symbol.find_last_not_of(' ') + 1);
+                history.assign(locate, explicit_map ? named_owners.at(symbol) : locate % workers);
+            },
+            [&](const ticktangle::ReplayJob& job) { return history.add_job(job); },
+            [&](std::uint16_t locate, const ticktangle::QuoteVersion& version, ticktangle::QuoteTiming timing) {
+                history.add_version(locate, version, timing);
+            },
+        };
+        const auto archive = ticktangle::derive_archive_quote_lifetimes(std::cin, &sink);
         if (explicit_map && named_owners.size() != archive.instruments.size()) {
             throw std::invalid_argument("placement must cover exactly the session directory");
         }
-        for (const auto& instrument : archive.instruments) {
-            const auto end = instrument.padded_symbol.find_last_not_of(' ');
-            const auto symbol = instrument.padded_symbol.substr(0, end + 1);
-            owners[instrument.stock_locate] = explicit_map ? named_owners.at(symbol) :
-                                                             instrument.stock_locate % workers;
-        }
-        const std::vector<std::uint64_t> costs(archive.jobs.size(), cost_ns);
-        const auto timings = ticktangle::simulate_fifo(archive.jobs, costs, owners, workers);
-        const auto isolated = ticktangle::simulate_symbol_fifo(archive.jobs, costs);
-        const auto scores = ticktangle::score_lifetimes(archive, timings, isolated);
+        history.flush();
 
-        using ticktangle::QuoteBoundary;
-        constexpr std::array boundary_names{"nontrading", "auction", "missing_side",
-                                             "zero_price", "locked_or_crossed", "session_end"};
-        static_assert(boundary_names.size() == static_cast<std::size_t>(QuoteBoundary::count));
-        constexpr std::array outcomes{"on_time", "intrinsic", "isolation_recoverable"};
         std::cout << "config\t" << cost_ns << '\t' << workers << '\t'
                   << (explicit_map ? "explicit_symbol_map" : "locate_mod_workers")
                   << "\texchange_ns_reject_inversions\tordinal_ties\tfull_session\n";
         std::cout << "totals\t" << archive.inventory.total_messages << '\t'
-                  << archive.inventory.registered_instruments << '\t' << timings.size() << '\t'
-                  << scores.eligible.size() << '\t' << scores.expired << '\t' << scores.censored
-                  << '\t' << scores.intrinsic << '\t' << scores.isolation_recoverable << '\n';
+                  << archive.inventory.registered_instruments << '\t' << history.job_count() << '\t'
+                  << history.eligible() << '\t' << history.outcomes[1] + history.outcomes[2] << '\t'
+                  << history.censored << '\t' << history.outcomes[1] << '\t' << history.outcomes[2] << '\n';
         for (std::size_t type = 0; type < archive.inventory.messages_by_type.size(); ++type) {
             if (const auto count = archive.inventory.messages_by_type[type]; count != 0) {
                 std::cout << "message\t" << static_cast<char>(type) << '\t' << count << '\n';
             }
         }
         for (const auto& instrument : archive.instruments) {
-            const auto locate = instrument.stock_locate;
-            std::cout << "owner\t" << locate << '\t' << owners[locate] << '\t'
-                      << instrument.padded_symbol << '\n';
-            for (std::size_t reason = 0; reason < boundary_names.size(); ++reason) {
-                const auto count = instrument.lifetimes.exclusions(static_cast<QuoteBoundary>(reason));
-                if (count != 0) {
-                    std::cout << "exclusion\t" << locate << '\t' << boundary_names[reason]
-                              << '\t' << count << '\n';
-                }
-            }
-            for (const auto& version : instrument.lifetimes.versions()) {
-                std::cout << "version\t" << locate << '\t' << version.barrier.ordinal << '\t'
-                          << version.barrier.time_ns << '\t' << version.prices.bid_ticks << '\t'
-                          << version.prices.ask_ticks << '\t';
-                if (version.successor) {
-                    std::cout << version.successor->ordinal << '\t' << version.successor->time_ns << "\t-\n";
-                } else {
-                    std::cout << "-\t-\t" << boundary_names.at(static_cast<std::size_t>(version.censor.value()))
-                              << '\n';
-                }
-            }
+            write_versions(history, instrument);
         }
-        for (std::size_t index = 0; index < timings.size(); ++index) {
-            const auto& timing = timings[index];
-            const auto& own = isolated[index];
-            std::cout << "job\t" << timing.job.ordinal << '\t' << timing.job.stock_locate << '\t'
-                      << static_cast<char>(timing.job.message_type) << '\t' << timing.worker << '\t'
-                      << timing.job.arrival_ns << '\t' << timing.start_ns << '\t' << timing.finish_ns
-                      << '\t' << own.start_ns << '\t' << own.finish_ns << '\n';
-        }
-        for (const auto& score : scores.eligible) {
-            std::cout << "score\t" << score.stock_locate << '\t' << score.barrier_ordinal << '\t'
-                      << score.successor_ordinal << '\t' << score.lifetime_ns << '\t'
-                      << score.finish_ns << '\t' << score.expired() << '\t' << score.isolated_finish_ns
-                      << '\t' << score.isolation_delay_ns << '\t'
-                      << outcomes.at(static_cast<std::size_t>(score.outcome)) << '\n';
-        }
-        if (scores.expired != 0) {
-            const ticktangle::BusyPeriodIndex busy(timings);
-            constexpr std::size_t witness_limit = 8;
-            std::array<std::size_t, 3> emitted{};
-            constexpr std::array roles{"completed_before_arrival", "in_service", "queued_ahead"};
-            for (const auto& score : scores.eligible) {
-                auto& count = emitted.at(static_cast<std::size_t>(score.outcome));
-                if (!score.expired() || count == witness_limit) {
-                    continue;
-                }
-                ++count;
-                const auto witness = busy.trace(score.barrier_ordinal);
-                if (witness.target_only_finish_ns != score.isolated_finish_ns) {
-                    throw std::logic_error("busy-period replay disagrees with full isolation");
-                }
-                const auto& barrier = witness.barrier;
-                std::cout << "busy\t" << score.barrier_ordinal << '\t' << barrier.worker << '\t'
-                          << witness.begin_ns << '\t' << barrier.job.arrival_ns << '\t'
-                          << barrier.start_ns << '\t' << barrier.finish_ns << '\t'
-                          << witness.target_only_finish_ns << '\n';
-                for (const auto& preceding : witness.preceding) {
-                    const auto& job = preceding.timing;
-                    std::cout << "ahead\t" << score.barrier_ordinal << '\t' << job.job.ordinal << '\t'
-                              << job.job.stock_locate << '\t' << job.start_ns << '\t' << job.finish_ns << '\t'
-                              << roles.at(static_cast<std::size_t>(preceding.role)) << '\t'
-                              << preceding.remaining_ns << '\n';
-                }
-                const auto deadline = barrier.job.arrival_ns + score.lifetime_ns;
-                for (const auto& removal : witness.remove_each_rival(deadline)) {
-                    std::cout << "remove\t" << score.barrier_ordinal << '\t' << removal.stock_locate
-                              << '\t' << removal.finish_ns << '\t' << removal.advance_ns
-                              << '\t' << removal.rescued << '\n';
-                }
-            }
-        }
+        history.for_each_job(0, history.job_count(), [&](const ReplayJobRow& row) {
+            const auto& job = row.job;
+            std::cout << "job\t" << job.ordinal << '\t' << job.stock_locate << '\t'
+                      << static_cast<char>(job.message_type) << '\t' << history.owner(job.stock_locate) << '\t'
+                      << job.arrival_ns << '\t' << row.start_ns << '\t' << row.start_ns + cost_ns << '\t'
+                      << row.isolated_start_ns << '\t' << row.isolated_start_ns + cost_ns << '\n';
+        });
+        write_scores(history, archive.instruments);
         std::cout.flush();
         if (!std::cout) {
             throw std::runtime_error("could not write replay rows");

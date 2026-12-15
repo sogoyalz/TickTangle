@@ -2,6 +2,8 @@
 
 import gzip
 import hashlib
+import os
+import struct
 import subprocess
 import sys
 import tempfile
@@ -60,6 +62,68 @@ def require(condition, message):
         raise AssertionError(message)
 
 
+def spilled_history_fixture():
+    """Interleave quote streams and keep the first misses behind a long busy prefix."""
+    stocks = {3: b"NVDA    ", 1: b"AAPL    ", 2: b"MSFT    "}
+
+    def event(time, code):
+        return frame(b"S", 0, time, code)
+
+    def add(locate, time, order, side, price):
+        fields = struct.pack(">QcI8sI", order, side, 10, stocks[locate], price)
+        return frame(b"A", locate, time, fields)
+
+    def delete(locate, time, order):
+        return frame(b"D", locate, time, struct.pack(">Q", order))
+
+    wire = bytearray(event(0, b"O"))
+    for locate, stock in stocks.items():
+        wire += frame(b"R", locate, 0, stock + bytes(20))
+        wire += frame(b"H", locate, 0, stock + b"T     ")
+    wire += event(1, b"Q")
+    for locate in stocks:
+        wire += add(locate, 2, 1, b"B", 100)
+        wire += add(locate, 2, 2, b"S", 140)
+    for index in range(555):
+        locate = index % 3 + 1
+        wire += add(locate, 2, 3, b"B", 90)
+        wire += delete(locate, 2, 3)
+    for index in range(145):
+        for locate in stocks:
+            time = 3 + 2 * index
+            order = 4 + index // 2
+            wire += delete(locate, time, order) if index % 2 else add(locate, time, order, b"B", 110)
+    wire += event(300, b"M") + event(301, b"C")
+    return wire
+
+
+def check_spilled_history(executable, archive):
+    compressed = gzip.compress(spilled_history_fixture(), mtime=0)
+    archive.write_bytes(compressed)
+    lines = run(executable, archive, cost=4).stdout.splitlines(keepends=True)
+    native = b"".join(lines[2:-1])
+    # Canonical native rows captured from the in-memory replay before disk spooling.
+    require(hashlib.sha256(native).hexdigest() == "c6f7d99aadb44a226e6abc1399e4c477617d13c01a8ef4dbf1cf6abc55ad1ae8",
+            "spilled jobs, quote rows, or busy-period output changed")
+
+    scratch = archive.parent / "scratch"
+    scratch.mkdir()
+    command = [executable, "4", "2"]
+    direct = subprocess.run(command, input=compressed, capture_output=True, check=True, timeout=20,
+                            env={**os.environ, "TMPDIR": str(scratch)})
+    require(direct.stdout == native and not list(scratch.iterdir()),
+            "private scratch changed output or left named files")
+    unavailable = subprocess.run(command, input=compressed, capture_output=True, timeout=20,
+                                 env={**os.environ, "TMPDIR": str(scratch / "missing")})
+    require(unavailable.returncode != 0 and not unavailable.stdout, "replay emitted rows without usable scratch")
+
+    corrupt = bytearray(compressed)
+    corrupt[-8] ^= 1
+    archive.write_bytes(corrupt)
+    rejected = run(executable, archive, cost=4, check=False)
+    require(rejected.returncode != 0 and not rejected.stdout, "corrupt trailer published spilled history")
+
+
 def main():
     executable = sys.argv[1]
     with tempfile.TemporaryDirectory() as temporary:
@@ -103,6 +167,7 @@ def main():
                 "dedicated workers should recover the quote")
         require(b"totals\t13\t2\t6\t1\t0\t1\t0\t0" in dedicated.splitlines(),
                 "dedicated workers should have zero isolation-recoverable misses")
+        check_spilled_history(executable, copy)
 
         wire = fixture()
         for event, timestamp, label in ((b"Q", 1, b"Start"), (b"M", 7, b"End")):

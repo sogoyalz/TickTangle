@@ -3,6 +3,7 @@
 #include "ticktangle/order_book.hpp"
 
 #include <array>
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -31,16 +32,27 @@ struct QuoteVersion {
     [[nodiscard]] std::optional<std::uint64_t> lifetime_ns() const noexcept;
 };
 
+struct QuoteTiming {
+    std::uint64_t job_index = 0;
+    std::uint64_t finish_ns = 0;
+    std::uint64_t isolated_finish_ns = 0;
+};
+
+using QuoteVersionSink = std::function<void(const QuoteVersion&, QuoteTiming)>;
+
 // One instrument and one session. Feed post-update book snapshots and controls
 // in wire order using a nondecreasing effective clock. Book updates still apply
 // outside trading; only lifetime observations are masked.
 class QuoteLifetimes {
 public:
+    // A sink receives finalized versions instead of collecting them in RAM.
+    QuoteLifetimes() = default;
+    explicit QuoteLifetimes(QuoteVersionSink sink);
     // True only during regular hours with the instrument in trading state.
     // Repeated status values preserve the current episode.
     void set_trading(QuoteStamp stamp, bool trading);
     void auction_boundary(QuoteStamp stamp);
-    void observe(QuoteStamp stamp, const OrderBook& book);
+    void observe(QuoteStamp stamp, const OrderBook& book, QuoteTiming timing = {});
     void finish();
 
     [[nodiscard]] const std::vector<QuoteVersion>& versions() const noexcept { return versions_; }
@@ -51,11 +63,13 @@ private:
     struct Snapshot {
         QuotePrices prices;
         QuoteStamp stamp;
+        QuoteTiming timing;
     };
 
     void advance(QuoteStamp stamp);
     void flush_group();
     void end_episode(QuoteBoundary boundary);
+    void emit(QuoteVersion version);
 
     bool trading_ = false;
     bool finished_ = false;
@@ -64,6 +78,7 @@ private:
     std::optional<Snapshot> group_;
     std::optional<Snapshot> pending_;
     std::vector<QuoteVersion> versions_;
+    QuoteVersionSink sink_;
     std::array<std::uint64_t, static_cast<std::size_t>(QuoteBoundary::count)> exclusions_{};
 };
 

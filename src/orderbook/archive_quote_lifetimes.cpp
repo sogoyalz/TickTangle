@@ -32,7 +32,7 @@ void update_eligibility(InstrumentState& state, QuoteStamp stamp, const SessionR
 
 } // namespace
 
-ArchiveQuoteLifetimes derive_archive_quote_lifetimes(std::istream& archive) {
+ArchiveQuoteLifetimes derive_archive_quote_lifetimes(std::istream& archive, const ArchiveQuoteSink* sink) {
     std::map<std::uint16_t, InstrumentState> instruments;
     std::optional<std::uint64_t> previous_ns;
     std::vector<ReplayJob> jobs;
@@ -48,16 +48,30 @@ ArchiveQuoteLifetimes derive_archive_quote_lifetimes(std::istream& archive) {
         if (delta) {
             auto& state = require_instrument(instruments, locate);
             state.book.apply(*delta);
-            state.result.lifetimes.observe(stamp, state.book);
-            jobs.push_back({ordinal, header.timestamp_ns, locate, header.message_type});
+            const ReplayJob job{ordinal, header.timestamp_ns, locate, header.message_type};
+            if (sink) {
+                state.result.lifetimes.observe(stamp, state.book, sink->job(job));
+            } else {
+                state.result.lifetimes.observe(stamp, state.book);
+                jobs.push_back(job);
+            }
             return;
         }
 
         switch (header.message_type) {
-        case 'R':
+        case 'R': {
+            const auto& symbol = registry.resolve(locate)->padded_symbol;
+            QuoteLifetimes lifetimes;
+            if (sink) {
+                sink->instrument(locate, symbol);
+                lifetimes = QuoteLifetimes([sink, locate](const QuoteVersion& version, QuoteTiming timing) {
+                    sink->version(locate, version, timing);
+                });
+            }
             instruments.emplace(locate, InstrumentState{
-                OrderBook{locate}, {locate, registry.resolve(locate)->padded_symbol, {}}, false});
+                OrderBook{locate}, {locate, symbol, std::move(lifetimes)}, false});
             break;
+        }
         case 'H':
             update_eligibility(require_instrument(instruments, locate), stamp, registry);
             break;

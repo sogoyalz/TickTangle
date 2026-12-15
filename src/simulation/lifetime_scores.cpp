@@ -25,6 +25,14 @@ bool matches_job(const JobTiming& timing, const ReplayJob& job) {
 
 } // namespace
 
+QuoteOutcome classify_lifetime(std::uint64_t finish_ns, std::uint64_t isolated_finish_ns,
+                               std::uint64_t deadline_ns) noexcept {
+    if (finish_ns < deadline_ns) {
+        return QuoteOutcome::on_time;
+    }
+    return isolated_finish_ns >= deadline_ns ? QuoteOutcome::intrinsic : QuoteOutcome::isolation_recoverable;
+}
+
 LifetimeScores score_lifetimes(
     const ArchiveQuoteLifetimes& archive, std::span<const JobTiming> timings,
     std::span<const JobTiming> isolated) {
@@ -62,17 +70,10 @@ LifetimeScores score_lifetimes(
                 throw std::invalid_argument("quote successor must follow its barrier");
             }
             const auto own_finish = isolated[index].finish_ns;
-            auto outcome = QuoteOutcome::on_time;
-            if (barrier.finish_ns >= deadline) {
-                ++scores.expired;
-                if (own_finish >= deadline) {
-                    outcome = QuoteOutcome::intrinsic;
-                    ++scores.intrinsic;
-                } else {
-                    outcome = QuoteOutcome::isolation_recoverable;
-                    ++scores.isolation_recoverable;
-                }
-            }
+            const auto outcome = classify_lifetime(barrier.finish_ns, own_finish, deadline);
+            scores.expired += outcome != QuoteOutcome::on_time;
+            scores.intrinsic += outcome == QuoteOutcome::intrinsic;
+            scores.isolation_recoverable += outcome == QuoteOutcome::isolation_recoverable;
             scores.eligible.push_back({instrument.stock_locate, barrier.job.ordinal,
                                        successor.job.ordinal, deadline - barrier.job.arrival_ns,
                                        barrier.finish_ns, own_finish,

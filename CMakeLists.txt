@@ -55,7 +55,7 @@ add_executable(native_clock_probe apps/native_clock_probe.cpp)
 target_link_libraries(native_clock_probe PRIVATE ticktangle_native_replay)
 
 add_executable(replay_rows apps/replay_rows.cpp)
-target_link_libraries(replay_rows PRIVATE ticktangle_attribution)
+target_link_libraries(replay_rows PRIVATE ticktangle_simulation)
 
 add_executable(native_timing benchmarks/native_timing.cpp)
 target_link_libraries(native_timing PRIVATE ticktangle_order_book)

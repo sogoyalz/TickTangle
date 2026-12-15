@@ -7,6 +7,9 @@ namespace ticktangle {
 
 enum class QuoteOutcome { on_time, intrinsic, isolation_recoverable };
 
+[[nodiscard]] QuoteOutcome classify_lifetime(std::uint64_t finish_ns, std::uint64_t isolated_finish_ns,
+                                             std::uint64_t deadline_ns) noexcept;
+
 struct LifetimeScore {
     std::uint16_t stock_locate;
     std::uint64_t barrier_ordinal;
