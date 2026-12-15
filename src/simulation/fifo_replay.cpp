@@ -1,7 +1,8 @@
 #include "ticktangle/fifo_replay.hpp"
 
+#include "ticktangle/fifo_clock.hpp"
+
 #include <algorithm>
-#include <limits>
 #include <numeric>
 #include <optional>
 #include <stdexcept>
@@ -36,10 +37,7 @@ std::vector<JobTiming> simulate(
         }
         const auto worker = owners[job.stock_locate];
         const auto start = std::max(job.arrival_ns, available[worker]);
-        if (cost > std::numeric_limits<std::uint64_t>::max() - start) {
-            throw std::overflow_error("FIFO completion exceeds the replay clock");
-        }
-        const auto finish = start + cost;
+        const auto finish = checked_fifo_finish(start, cost);
         if (!window || (job.arrival_ns >= window->begin_ns && job.arrival_ns < window->end_ns)) {
             timings.push_back({job, worker, start, finish});
         }

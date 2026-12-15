@@ -4,6 +4,7 @@ project(TickTangle LANGUAGES CXX)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(ZLIB REQUIRED)
+find_package(Threads REQUIRED)
 
 option(TICKTANGLE_FUZZ "Build the decoder fuzz smoke test with Clang sanitizers" OFF)
 if(TICKTANGLE_FUZZ)
@@ -43,6 +44,15 @@ target_link_libraries(ticktangle_simulation PUBLIC ticktangle_order_book)
 add_library(ticktangle_attribution src/attribution/busy_period.cpp)
 target_link_libraries(ticktangle_attribution PUBLIC ticktangle_simulation)
 
+add_library(ticktangle_native_replay
+    src/replay/clock_probe.cpp
+    src/replay/native_replay_window.cpp
+)
+target_link_libraries(ticktangle_native_replay PUBLIC ticktangle_order_book PRIVATE Threads::Threads)
+
+add_executable(native_clock_probe apps/native_clock_probe.cpp)
+target_link_libraries(native_clock_probe PRIVATE ticktangle_native_replay)
+
 add_executable(replay_rows apps/replay_rows.cpp)
 target_link_libraries(replay_rows PRIVATE ticktangle_attribution)
 
@@ -73,8 +83,9 @@ if(BUILD_TESTING)
     add_test(NAME calibration.synthetic
              COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_native_timing.py"
                      "$<TARGET_FILE:native_timing>")
+    add_test(NAME replay.clock_probe COMMAND native_clock_probe)
     add_executable(archive_quote_lifetimes_test tests/integration/archive_quote_lifetimes_test.cpp)
-    target_link_libraries(archive_quote_lifetimes_test PRIVATE ticktangle_simulation ZLIB::ZLIB)
+    target_link_libraries(archive_quote_lifetimes_test PRIVATE ticktangle_simulation ticktangle_native_replay ZLIB::ZLIB)
     add_test(NAME orderbook.archive_quote_lifetimes COMMAND archive_quote_lifetimes_test)
 
     add_executable(quote_lifetimes_test tests/unit/quote_lifetimes_test.cpp)

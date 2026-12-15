@@ -11,6 +11,8 @@ struct LiveOrder {
     OrderSide side;
     std::uint32_t price_ticks;
     std::uint32_t shares_qty;
+
+    bool operator==(const LiveOrder&) const = default;
 };
 
 class OrderBook {

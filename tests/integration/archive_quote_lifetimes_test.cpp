@@ -1,4 +1,5 @@
 #include "ticktangle/lifetime_scores.hpp"
+#include "ticktangle/native_replay_window.hpp"
 
 #include "../support/gzip_fixture.hpp"
 
@@ -214,6 +215,100 @@ void verify_operational_halt() {
             "operational halt did not mask quotes independently of trading status");
 }
 
+void verify_native_window() {
+    ArchiveFixture fixture;
+    fixture.event(0, 'O');
+    fixture.directory(1);
+    fixture.directory(2);
+    fixture.event(2, 'Q');
+    fixture.add(2, 1, 1, 'B', 100);
+    fixture.add(2, 1, 2, 'S', 110);
+    fixture.add(3, 2, 1, 'B', 200);
+    fixture.add(4, 1, 3, 'B', 101);
+    std::string deletion;
+    append_integer(deletion, 3, 8);
+    const auto first_measured = fixture.frame('D', 1, 5, deletion);
+    fixture.add(5, 2, 2, 'S', 210);
+    fixture.add(7, 1, 4, 'B', 102);
+    fixture.event(8, 'M');
+    fixture.event(9, 'C');
+    const auto archive = gzip(fixture.wire);
+    constexpr std::array<std::size_t, 3> owners{0, 0, 1};
+
+    const auto prepare = [&](std::uint64_t warmup, std::size_t limit) {
+        std::istringstream input(archive, std::ios::binary);
+        return prepare_native_replay_window(input, warmup, {5, 7}, owners, 2, 5, limit);
+    };
+    const auto short_prefix = prepare(4, 3);
+    const auto long_prefix = prepare(2, 6);
+    require(short_prefix.first_measured_job == 1 && short_prefix.jobs.size() == 3 &&
+                short_prefix.jobs[1].ordinal == first_measured &&
+                short_prefix.jobs[1].due_offset_ns == 1 && short_prefix.jobs[2].due_offset_ns == 1 &&
+                short_prefix.jobs[1].worker == 0 && short_prefix.jobs[2].worker == 1,
+            "window did not preserve half-open bounds, owner routing, or due-time ties");
+    require(short_prefix.initial_books.at(1).orders().size() == 2 &&
+                short_prefix.initial_books.at(1).bids().contains(100) &&
+                !short_prefix.initial_books.at(1).orders().contains(3),
+            "initial state did not include the exact prefix before warm-up");
+    require(!short_prefix.modeled_prefix_converged() &&
+                short_prefix.backlog_at_measurement[0].full_prefix_ns == 12 &&
+                short_prefix.backlog_at_measurement[0].warmup_only_ns == 4 &&
+                short_prefix.backlog_at_measurement[1].full_prefix_ns == 3 &&
+                short_prefix.backlog_at_measurement[1].warmup_only_ns == 0 &&
+                long_prefix.modeled_prefix_converged(),
+            "modeled carry did not detect insufficient warm-up");
+
+    const auto apply_prefix = [](const InitializedReplayWindow& window, std::size_t count) {
+        auto books = window.initial_books;
+        for (const auto& job : std::span{window.jobs}.first(count)) {
+            books.at(job.delta.header.stock_locate).apply(job.delta);
+        }
+        return books;
+    };
+    const auto short_boundary = apply_prefix(short_prefix, short_prefix.first_measured_job);
+    const auto long_boundary = apply_prefix(long_prefix, long_prefix.first_measured_job);
+    const auto short_end = apply_prefix(short_prefix, short_prefix.jobs.size());
+    const auto long_end = apply_prefix(long_prefix, long_prefix.jobs.size());
+    for (const auto locate : {1, 2}) {
+        require(short_boundary.at(locate).orders() == long_boundary.at(locate).orders() &&
+                    short_boundary.at(locate).bids() == long_boundary.at(locate).bids() &&
+                    short_boundary.at(locate).asks() == long_boundary.at(locate).asks() &&
+                    short_end.at(locate).orders() == long_end.at(locate).orders() &&
+                    short_end.at(locate).bids() == long_end.at(locate).bids() &&
+                    short_end.at(locate).asks() == long_end.at(locate).asks(),
+                "window state differs from replay initialized before any orders");
+    }
+    require(!short_end.at(1).orders().contains(3) && !short_end.at(1).orders().contains(4),
+            "window did not apply the measured delete or included a job at the end boundary");
+
+    try {
+        (void)prepare(4, 2);
+        throw std::logic_error("window silently exceeded its job limit");
+    } catch (const std::runtime_error&) {
+    }
+    try {
+        std::istringstream input(archive, std::ios::binary);
+        (void)prepare_native_replay_window(input, 10, {10, 11}, owners, 2, 5, 3);
+        throw std::logic_error("window with no measured jobs was accepted");
+    } catch (const std::invalid_argument&) {
+    }
+    try {
+        std::istringstream input(archive, std::ios::binary);
+        constexpr std::array<std::size_t, 3> invalid_owners{0, 2, 1};
+        (void)prepare_native_replay_window(input, 4, {5, 7}, invalid_owners, 2, 5, 3);
+        throw std::logic_error("owner outside the worker range was accepted");
+    } catch (const std::invalid_argument&) {
+    }
+    auto corrupt = archive;
+    corrupt[corrupt.size() - 8] ^= 1;
+    try {
+        std::istringstream input(corrupt, std::ios::binary);
+        (void)prepare_native_replay_window(input, 4, {5, 7}, owners, 2, 5, 3);
+        throw std::logic_error("window was published before gzip validation");
+    } catch (const std::runtime_error&) {
+    }
+}
+
 void verify_rejected_updates() {
     ArchiveFixture fixture;
     fixture.event(0, 'O');
@@ -233,6 +328,7 @@ int main() {
     try {
         verify_complete_archive();
         verify_operational_halt();
+        verify_native_window();
         verify_rejected_updates();
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
