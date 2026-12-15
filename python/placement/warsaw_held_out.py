@@ -15,7 +15,7 @@ COST_GRID_NS = (50, 100, 225, MODEL_COST_NS, 375, 600, 1000)
 STRESS_COSTS_NS = (600, 1000)
 
 
-def validate_lock(lock, pinned_sha256, dates):
+def validate_training_lock(lock, pinned_sha256):
     body = {key: value for key, value in lock.items() if key != "lock_sha256"}
     if lock["lock_sha256"] != pinned_sha256 or digest(body) != pinned_sha256:
         raise ValueError("Warsaw owner-map lock does not match the recorded digest")
@@ -26,8 +26,6 @@ def validate_lock(lock, pinned_sha256, dates):
     training = [date.fromisoformat(label) for label in lock["training_dates"]]
     if not training or sorted(set(training)) != training or any(day.year != 2017 for day in training):
         raise ValueError("invalid Warsaw training dates")
-    if not dates or len(set(dates)) != len(dates) or any(day.year != 2017 or day <= training[-1] for day in dates):
-        raise ValueError("evaluation requires distinct 2017 sessions after every training date")
     if set(lock["stocks"]) != set(ORDER_FILES) or any(
         lock["stocks"][symbol]["sha256"] != sha256 for symbol, (_, sha256) in ORDER_FILES.items()
     ):
@@ -44,6 +42,13 @@ def validate_lock(lock, pinned_sha256, dates):
             if (set(owners) != set(ORDER_FILES) or digest(owners) != entry["owner_sha256"][method] or
                     any(type(owner) is not int or not 0 <= owner < workers for owner in owners.values())):
                 raise ValueError("invalid owner map in the Warsaw lock")
+    return training
+
+
+def validate_lock(lock, pinned_sha256, dates):
+    training = validate_training_lock(lock, pinned_sha256)
+    if not dates or len(set(dates)) != len(dates) or any(day.year != 2017 or day <= training[-1] for day in dates):
+        raise ValueError("evaluation requires distinct 2017 sessions after every training date")
 
 
 def ordered_arrivals(timestamps, owners, workers):

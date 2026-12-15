@@ -16,6 +16,7 @@ from check_warsaw_owner_maps import records, write_stock
 from check_warsaw_quote_replay import FIELDS
 from lock_maps import digest, write_lock
 import warsaw_held_out as held_out
+import warsaw_interference as interference
 import warsaw_owner_maps as warsaw
 import warsaw_quote_misses as scoring
 import warsaw_quote_replay as replay
@@ -60,6 +61,48 @@ class WarsawQuoteMissesTest(unittest.TestCase):
         self.pin = self.lock["lock_sha256"]
         self.ledger = self.directory / "quotes.tsv"
         replay.replay(EXECUTABLE, self.directory, [DAY], self.ledger)
+
+    def test_interference_fit_is_training_only(self):
+        with self.assertRaisesRegex(ValueError, "training dates"):
+            interference.fit(self.directory, self.lock, self.pin, self.ledger)
+        lock = warsaw.fit_warsaw_maps(self.directory, [DAY])
+        pin = lock["lock_sha256"]
+        with self.assertRaisesRegex(ValueError, "recorded digest"):
+            interference.fit(self.directory, lock, self.pin, self.ledger)
+        result = interference.fit(self.directory, lock, pin, self.ledger)
+        self.assertEqual(result["baseline_lock_sha256"], pin)
+        self.assertGreater(result["fits"]["1"]["recoverable"], 0)
+        split = result["fits"]["2"]
+        self.assertEqual(split["recoverable"], 0)
+        self.assertEqual(split["maps"]["interference"], {"AAA": 0, "DDD": 1})
+        self.assertEqual(split["owner_sha256"]["interference"], digest(split["maps"]["interference"]))
+        lock_path, pin_path, output = (self.directory / name for name in ("fit.json", "pin", "owners.json"))
+        write_lock(lock_path, lock, private=True)
+        pin_path.write_text(pin, encoding="ascii")
+        args = ["fit", "--data", str(self.directory), "--ledger", str(self.ledger),
+                "--lock", str(lock_path), "--lock-pin", str(pin_path), "--output", str(output)]
+        with patch.object(sys, "argv", args):
+            interference.main()
+        self.assertEqual(S_IMODE(output.stat().st_mode), 0o600)
+        self.assertEqual(json.loads(output.read_bytes()), result)
+        self.assertEqual(result.pop("lock_sha256"), digest(result))
+
+    def test_interference_partition_search_and_ties(self):
+        symbols = "ABCDE"
+        self.assertEqual([len(list(interference.partitions(symbols, w))) for w in (1, 2, 4)], [1, 15, 10])
+        choices = list(interference.partitions("ABC", 2))
+        scores = {g: {"recoverable": 0, "added_ns": 0} for groups in choices for g in groups}
+        counts = {"A": 8, "B": 3, "C": 1}
+
+        def owners():
+            return interference.choose(choices, scores, counts)["maps"]["interference"]
+
+        self.assertEqual(owners(), {"A": 0, "B": 1, "C": 1})
+        scores[("B", "C")]["added_ns"] = 1
+        self.assertEqual(owners(), {"A": 0, "B": 1, "C": 0})
+        scores[("A", "C")]["recoverable"] = 1
+        scores[("A", "B")]["recoverable"] = 1
+        self.assertEqual(owners(), {"A": 0, "B": 1, "C": 1})
 
     def test_join_and_miss_classes(self):
         lock_path, pin_path, output = (self.directory / name for name in ("lock.json", "lock.pin", "report.json"))

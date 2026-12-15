@@ -458,3 +458,45 @@ and do not imply that real book updates can be discarded.
 Compare maps and tie orders by date, symbol and barrier row within each
 setting. Rival rescue counts can overlap. The distinct barrier count
 deduplicates across all settings. Keep the entire report private.
+
+### Interference-aware Warsaw owners
+
+This exploratory fitter searches the five-stock universe exactly. It uses
+the pinned baseline training dates and a separate training quote ledger.
+Generate that ledger with the Warsaw replay command above, supplying one
+`--replay-date` for each training day. Keep the baseline lock unchanged.
+
+```sh
+d=results/warsaw
+mkdir -m 700 "$d/interference"
+python3 -B python/placement/warsaw_quote_replay.py build/dev/warsaw_quote_replay \
+  --data data/wselob-2017 --replay-date 2017-01-09 --replay-date 2017-01-10 \
+  --replay-date 2017-01-11 --replay-date 2017-01-12 --replay-date 2017-01-13 \
+  --output "$d/interference/training.tsv"
+python3 -B python/placement/warsaw_interference.py --data data/wselob-2017 \
+  --lock "$d/owner-maps.lock.json" --lock-pin "$d/owner-maps.pin" \
+  --ledger "$d/interference/training.tsv" --output "$d/interference/owners.lock.json"
+```
+
+Each symbol stays on one worker. Enumerate partitions into exactly 1, 2
+or 4 nonempty groups. Label groups by their first alphabetical member to
+avoid counting worker permutations. For each date, replay each distinct
+group once per stress-grid cost and tie order. Reset queues between days.
+Use all supported updates to advance the clocks and score only eligible
+quote barriers. Compare shared finishes with isolated finishes at the same
+cost. Group scores add because workers have independent queues.
+
+Minimize the following tuple in order.
+
+1. Total recoverable misses across training dates, both tie orders and all
+   twelve costs, including the two controls. Repeated scenarios count separately.
+2. Total shared minus isolated finish time for eligible barriers at 300 ns
+   across both tie orders.
+3. Largest full-week job count assigned to any worker.
+4. Alphabetically ordered groups for deterministic ties.
+
+The private lock records the input digests, objective, scores and assignments
+under `fits[workers].maps.interference`. Record its `lock_sha256` separately
+before evaluation. Keep the ledger, lock and digest under ignored results.
+The grid was informed by prior stress exploration. Use previously unseen
+sessions for a fresh comparison. Training scores cannot establish generalization.
