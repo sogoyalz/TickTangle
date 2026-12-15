@@ -47,5 +47,22 @@ cross-thread ordering violation, or no positive step.
 One local development run gave a 41 ns minimum observed step, a 41 ns
 median and 42 ns p99 consecutive-read interval, with zero backward
 reads and zero cross-thread violations in 4,096 samples. These values
-are local observations. Ring transport, paced dispatch, and hardware
-timing claims remain outside this checkpoint.
+are local observations.
+
+## Worker ring
+
+`SpscRing` holds indexes into the prepared window's immutable job array.
+Each worker gets a ring with a fixed, positive power-of-two capacity. The
+dispatcher publishes indexes and the worker copies them before releasing
+the slots. The two progress counters use separate 128-byte alignment.
+
+`try_push` returns false on full and preserves the published prefix. The
+dispatch loop must stop dispatching, mark the trial invalid, and let the
+worker drain that prefix. `try_pop` returns false on empty and leaves its
+output alone. The ring tests cover both boundaries, repeated storage
+wraparound, and ordered transfer between threads at capacities 1, 2,
+and 64.
+
+```sh
+ctest --preset dev -R replay.spsc_ring
+```
