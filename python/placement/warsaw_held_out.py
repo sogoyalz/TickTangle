@@ -55,17 +55,19 @@ def ordered_arrivals(timestamps, owners, workers):
     return [np.sort(np.concatenate(group)) for group in groups if group]
 
 
+def fifo_waits(arrivals, cost_ns):
+    import numpy as np
+
+    # Subtract each job's preceding service time to turn the FIFO
+    # start recurrence into a running maximum.
+    shifted = arrivals - np.arange(arrivals.size, dtype=np.int64) * cost_ns
+    return np.maximum.accumulate(shifted) - shifted
+
+
 def score(arrivals_by_worker, cost_ns):
     import numpy as np
 
-    waiting = []
-    for arrivals in arrivals_by_worker:
-        # Subtract each job's preceding service time to turn the FIFO
-        # start recurrence into a running maximum.
-        shifted = arrivals - np.arange(arrivals.size, dtype=np.int64) * cost_ns
-        waiting.append(np.maximum.accumulate(shifted) - shifted)
-
-    all_waiting = np.concatenate(waiting)
+    all_waiting = np.concatenate([fifo_waits(arrivals, cost_ns) for arrivals in arrivals_by_worker])
     p99_index = (99 * all_waiting.size + 99) // 100 - 1
     return {
         "jobs": all_waiting.size,
@@ -73,7 +75,7 @@ def score(arrivals_by_worker, cost_ns):
         "total_wait_ns": int(all_waiting.sum()),
         "p99_wait_ns": int(np.partition(all_waiting, p99_index)[p99_index]),
         "max_wait_ns": int(all_waiting.max()),
-        "peak_worker_work_ns": max(wait.size for wait in waiting) * cost_ns,
+        "peak_worker_work_ns": max(arrivals.size for arrivals in arrivals_by_worker) * cost_ns,
     }
 
 

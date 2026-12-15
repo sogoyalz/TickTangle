@@ -50,14 +50,15 @@ def pack(features, workers, weight):
     return owners
 
 
-def read_receipt(path, consume):
+def read_receipt(path, consume, *, digest_field="receipt_sha256"):
     digest = hashlib.sha256()
+    marker = (digest_field + "\t").encode("ascii")
     with path.open("rb") as source:
         for raw in source:
             if not raw.endswith(b"\n"):
                 raise ValueError("receipt line lacks its canonical newline")
-            if raw.startswith(b"receipt_sha256\t"):
-                if raw != f"receipt_sha256\t{digest.hexdigest()}\n".encode("ascii") or source.read(1):
+            if raw.startswith(marker):
+                if raw != marker + f"{digest.hexdigest()}\n".encode("ascii") or source.read(1):
                     raise ValueError("invalid replay receipt digest")
                 return digest.hexdigest()
             digest.update(raw)

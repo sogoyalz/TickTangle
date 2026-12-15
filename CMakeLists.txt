@@ -88,6 +88,9 @@ if(BUILD_TESTING)
     add_test(NAME orderbook.warsaw_quote_replay
              COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_warsaw_quote_replay.py"
                      "$<TARGET_FILE:warsaw_quote_replay>")
+    add_test(NAME simulation.warsaw_quote_misses
+             COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_warsaw_quote_misses.py"
+                     "$<TARGET_FILE:warsaw_quote_replay>")
     add_test(NAME simulation.deterministic_receipt
              COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_replay_receipt.py"
                      "$<TARGET_FILE:replay_rows>")

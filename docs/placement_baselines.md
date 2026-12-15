@@ -339,3 +339,38 @@ and ask ticks, successor ordinal and time, lifetime in nanoseconds, and
 censor reason. Each block also contains source action counts, exclusions,
 and totals. The completed ledger ends with a SHA-256 and is published
 locally with owner-only permissions under ignored `results/`.
+
+### Warsaw quote lifetime misses
+
+Score all eligible versions in the private Warsaw quote ledger. The scorer
+verifies the ledger digest and joins both the barrier and successor to the
+verified archive by date, stock, source row ordinal, and timestamp. The FIFO
+queues start empty for each date and process the full session's supported order
+updates. The ledger's 10:00–16:00 window determines which versions enter the
+comparison.
+
+A version expires if its barrier job finishes at or after its successor's
+arrival. An expired version is intrinsic if the same stock's isolated FIFO
+also misses the deadline. A version is isolation-recoverable if it expires
+only in the shared FIFO. Censored versions are counted outside the eligible
+denominator. The report shows paired rescues and new harms when moving from
+stable hash to CPU placement, per-session and pooled counts, and rates per
+10,000 eligible versions.
+
+The primary comparison uses two workers at 300 ns per update. The report
+also covers one and four workers and the full Warsaw cost grid. Within each
+stock, equal timestamps follow table row order. Across stocks, the files
+provide no shared sequence. The primary replay orders tied stocks by
+ascending symbol, and a second replay uses descending symbol order.
+
+```sh
+python3 -B python/placement/warsaw_quote_misses.py \
+  --data data/wselob-2017 \
+  --lock results/warsaw/owner-maps.lock.json \
+  --lock-pin results/warsaw/owner-maps.pin \
+  --ledger results/warsaw/quote-lifetimes.tsv \
+  --output results/warsaw/quote-misses.json
+```
+
+Keep the report, ledger, and owner maps under ignored `results/`. The scorer
+writes the complete report with owner-only permissions.
