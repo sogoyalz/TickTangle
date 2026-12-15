@@ -102,11 +102,13 @@ def resolve_locked(lock, method, receipt, evaluation_date):
     return {**result, "resolved_sha256": digest(result)}
 
 
-def write_lock(path, lock):
+def write_lock(path, lock, *, private=False):
     # Publish a complete file atomically and fail if the destination exists.
     with tempfile.TemporaryDirectory(dir=path.parent) as temporary:
         staging = Path(temporary) / "lock.json"
         staging.write_bytes(canonical(lock) + b"\n")
+        if private:
+            staging.chmod(0o600)
         os.link(staging, path)
 
 

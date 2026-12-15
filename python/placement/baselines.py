@@ -16,8 +16,8 @@ TYPES = "AFECXDU"
 VENUE = "XNAS"
 
 
-def stable_owner(symbol, seed, workers):
-    digest = hashlib.sha256(f"{seed}:{VENUE}:{symbol}".encode("utf-8")).digest()
+def stable_owner(symbol, seed, workers, *, venue=VENUE):
+    digest = hashlib.sha256(f"{seed}:{venue}:{symbol}".encode("utf-8")).digest()
     return int.from_bytes(digest[:8], "big") % workers
 
 

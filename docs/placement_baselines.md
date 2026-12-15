@@ -202,3 +202,40 @@ fit and owner digests, cost, and worker count. The receipt includes the
 resolved owner's map hash and is published only when the replayed archive
 matches the archive identified during resolution. Use the same lock and
 directory receipt with `--baseline hash` to produce the paired receipt.
+## Warsaw Stock Exchange owner maps
+
+The Warsaw fit uses the five WSELOB-2017 v1 order files. Adam Marszałek
+published the dataset with Mendeley Data under CC BY 4.0. TickTangle derives
+order-update counts and worker assignments from the original order tables.
+[Dataset and downloads](https://data.mendeley.com/datasets/3g4mhdp899/1) ·
+[CC BY 4.0 license](https://creativecommons.org/licenses/by/4.0/).
+
+From the repository root, put the five `*_lob_2017_zlib.h5` files from the
+dataset's `orders` folder directly under `data/wselob-2017/`. The fitter uses
+Python 3.9 or later with NumPy, h5py and the Europe/Warsaw time zone database.
+
+```sh
+mkdir -p results/warsaw
+python3 -B python/placement/warsaw_owner_maps.py \
+  --data data/wselob-2017 \
+  --training-date 2017-01-09 --training-date 2017-01-10 \
+  --training-date 2017-01-11 --training-date 2017-01-12 \
+  --training-date 2017-01-13 \
+  --output results/warsaw/owner-maps.lock.json
+```
+
+The five-session fit uses the January 9–13, 2017 trading week.
+The fitter checks the published SHA-256 for each order file and validates the
+instrument, initial book reset, and timestamp order for each requested
+Warsaw-local date. Equal timestamps are accepted in source order within a
+file. Both maps use the same five instruments. CPU placement charges 300 ns
+of modeled work per add, delete, modification or retransmission in the
+distributed session tables. Reset records are counted separately. Stable hash
+uses seed 1729 and venue identifier `XWAR`. Both maps are generated for one,
+two and four workers.
+
+The fitter writes a new, owner-readable and owner-writable lock with input
+provenance and map digests. Keep it under ignored `results/` and keep the
+downloads under ignored `data/`. Keep the map digests private too, since
+the small set of worker assignments can be enumerated. This is a Warsaw
+placement fit. The Phase 7 Nasdaq lock has its own inputs and protocol.

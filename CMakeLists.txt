@@ -78,6 +78,8 @@ if(BUILD_TESTING)
     add_test(NAME placement.market_baseline_lock
              COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_market_baseline_lock.py"
                      "$<TARGET_FILE:replay_rows>")
+    add_test(NAME placement.warsaw_owner_maps
+             COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_warsaw_owner_maps.py")
     add_test(NAME simulation.deterministic_receipt
              COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_replay_receipt.py"
                      "$<TARGET_FILE:replay_rows>")
