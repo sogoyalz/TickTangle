@@ -77,6 +77,23 @@ class WarsawTraceTest(unittest.TestCase):
         })
         self.assertEqual(row["minimal_rescuing_sets"], [["DDD"]])
 
+    def test_stress_grid_controls_and_scope(self):
+        args = self.directory, self.lock, self.pin, self.ledger
+        scores = scoring.evaluate(*args, stress=True)
+        self.assertEqual(scores["scope"], "warsaw_quote_lifetime_misses_stress")
+        self.assertEqual(scores["costs_ns"], [300, 1000, 2000, 4000, 8000, 16000, 32000,
+                                             64000, 128000, 256000, 512000, 1024000])
+        for tie in scoring.TIE_ORDERS:
+            for cost in ("300", "1000"):
+                self.assertEqual(scores["pooled"][tie][cost], self.scores["pooled"][tie][cost])
+        for report, stress in ((scores, False), (self.scores, True)):
+            with self.assertRaisesRegex(ValueError, "frozen replay"):
+                attribution.evaluate(*args, report, stress=stress)
+        traces = attribution.evaluate(*args, scores, stress=True)
+        self.assertEqual(traces["scope"], "warsaw_recoverable_miss_traces_stress")
+        self.assertEqual(traces["costs_ns"], scores["costs_ns"])
+        self.assertEqual(traces["pooled"]["symbol_ascending"]["1024000"]["2"]["hash"]["recoverable_misses"], 0)
+
     def test_score_report_checksum_and_reconciliation(self):
         selected = self.scores["sessions"][DAY.isoformat()]["comparisons"]["symbol_ascending"]["300"]["2"]
         selected["total"]["hash_isolation_recoverable"] -= 1

@@ -10,9 +10,9 @@ from pathlib import Path
 import numpy as np
 
 from lock_maps import digest, write_lock
-from warsaw_held_out import COST_GRID_NS, METHODS, fifo_waits, validate_lock
+from warsaw_held_out import METHODS, fifo_waits, validate_lock
 from warsaw_owner_maps import DATASET_DOI, MODEL_COST_NS, VENUE, WORKER_COUNTS
-from warsaw_quote_misses import TIE_ORDERS, join_day, open_stocks, read_ledger, worker_queues
+from warsaw_quote_misses import TIE_ORDERS, replay_costs, join_day, open_stocks, read_ledger, worker_queues
 
 
 def replay_barrier(begin, preceding, arrival, cost, removed):
@@ -113,28 +113,29 @@ def trace_queue(queue, inputs, sections, isolated, cost):
     return traces
 
 
-def verify_score_report(report, pin, ledger_sha256, dates):
+def verify_score_report(report, pin, ledger_sha256, dates, stress=False):
+    costs = replay_costs(stress)
     body = {key: value for key, value in report.items() if key != "report_sha256"}
     if report["report_sha256"] != digest(body):
         raise ValueError("invalid Warsaw quote miss report digest")
-    expected = {"schema": 1, "scope": "warsaw_quote_lifetime_misses", "venue": VENUE, "dataset_doi": DATASET_DOI,
-                "owner_lock_sha256": pin, "quote_ledger_sha256": ledger_sha256, "costs_ns": list(COST_GRID_NS),
+    expected = {"schema": 1, "scope": "warsaw_quote_lifetime_misses" + ("_stress" if stress else ""), "venue": VENUE, "dataset_doi": DATASET_DOI,
+                "owner_lock_sha256": pin, "quote_ledger_sha256": ledger_sha256, "costs_ns": list(costs),
                 "primary_cost_ns": MODEL_COST_NS, "primary_workers": 2, "primary_tie_order": TIE_ORDERS[0]}
     if (any(report[key] != value for key, value in expected.items()) or
             set(report["sessions"]) != {day.isoformat() for day in dates}):
         raise ValueError("Warsaw quote miss report does not match the frozen replay")
 
 
-def trace_day(inputs, sections, fits, expected):
+def trace_day(inputs, sections, fits, expected, costs):
     jobs = {symbol: rows.arrivals for symbol, rows in inputs.items()}
     barriers = {symbol: rows.barriers for symbol, rows in inputs.items()}
     if expected["jobs"] != sum(arrivals.size for arrivals in jobs.values()):
         raise ValueError("Warsaw trace source job count differs from the quote miss report")
     isolated = {
         cost: {symbol: (times + fifo_waits(times, cost))[barriers[symbol]] + cost for symbol, times in jobs.items()}
-        for cost in COST_GRID_NS
+        for cost in costs
     }
-    report = {tie: {str(cost): {} for cost in COST_GRID_NS} for tie in TIE_ORDERS}
+    report = {tie: {str(cost): {} for cost in costs} for tie in TIE_ORDERS}
     for tie in TIE_ORDERS:
         for workers in map(str, WORKER_COUNTS):
             owners = fits[workers]["maps"]
@@ -170,10 +171,11 @@ def summarize(traces):
             "joint_removal_required": len(traces) - single_rescues, "rivals": rival_effects}
 
 
-def evaluate(data, lock, pin, ledger, score_report):
+def evaluate(data, lock, pin, ledger, score_report, *, stress=False):
+    costs = replay_costs(stress)
     dates, sections, ledger_sha256 = read_ledger(ledger)
     validate_lock(lock, pin, dates)
-    verify_score_report(score_report, pin, ledger_sha256, dates)
+    verify_score_report(score_report, pin, ledger_sha256, dates, stress)
     sessions = {}
     with open_stocks(data) as stocks:
         for day in dates:
@@ -181,13 +183,13 @@ def evaluate(data, lock, pin, ledger, score_report):
             daily = {symbol: sections[day, symbol] for symbol in stocks}
             inputs = join_day(stocks, day, daily, include_actions=True)
             try:
-                sessions[label] = trace_day(inputs, daily, lock["fits"], score_report["sessions"][label])
+                sessions[label] = trace_day(inputs, daily, lock["fits"], score_report["sessions"][label], costs)
             except ValueError as error:
                 raise ValueError(f"{day}: {error}") from error
     pooled = {}
     for tie in TIE_ORDERS:
         pooled[tie] = {}
-        for cost in map(str, COST_GRID_NS):
+        for cost in map(str, costs):
             pooled[tie][cost] = {}
             for workers in map(str, WORKER_COUNTS):
                 methods = {}
@@ -200,10 +202,10 @@ def evaluate(data, lock, pin, ledger, score_report):
                         raise ValueError("pooled Warsaw trace counts differ from the quote miss report")
                     methods[method] = summary
                 pooled[tie][cost][workers] = methods
-    report = {"schema": 1, "scope": "warsaw_recoverable_miss_traces", "venue": VENUE, "dataset_doi": DATASET_DOI,
+    report = {"schema": 1, "scope": "warsaw_recoverable_miss_traces" + ("_stress" if stress else ""), "venue": VENUE, "dataset_doi": DATASET_DOI,
               "owner_lock_sha256": pin, "quote_ledger_sha256": ledger_sha256,
               "score_report_sha256": score_report["report_sha256"], "primary_cost_ns": MODEL_COST_NS,
-              "primary_workers": 2, "primary_tie_order": TIE_ORDERS[0], "costs_ns": list(COST_GRID_NS),
+              "primary_workers": 2, "primary_tie_order": TIE_ORDERS[0], "costs_ns": list(costs),
               "sessions": sessions, "pooled": pooled}
     return {**report, "report_sha256": digest(report)}
 
@@ -216,12 +218,13 @@ def main():
     parser.add_argument("--ledger", type=Path, required=True)
     parser.add_argument("--score-report", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True, help="fresh private path under an ignored directory")
+    parser.add_argument("--stress", action="store_true", help="use the extended service-cost sweep")
     args = parser.parse_args()
     try:
         lock = json.loads(args.lock.read_bytes())
         pin = args.lock_pin.read_text(encoding="ascii").strip()
         score_report = json.loads(args.score_report.read_bytes())
-        write_lock(args.output, evaluate(args.data, lock, pin, args.ledger, score_report), private=True)
+        write_lock(args.output, evaluate(args.data, lock, pin, args.ledger, score_report, stress=args.stress), private=True)
     except (ImportError, OSError, AttributeError, KeyError, TypeError, ValueError) as error:
         parser.exit(1, f"{error}\n")
 

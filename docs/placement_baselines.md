@@ -404,3 +404,33 @@ python3 -B python/placement/warsaw_quote_miss_traces.py \
 The scorer reconciles trace counts with the original scores for each
 stock, day, and replay setting. The report remains under ignored
 `results/` with owner-only permissions.
+
+### Exploratory Warsaw service-time stress test
+
+Run the scorer and tracer with `--stress` to increase the modeled service
+time while preserving the held-out arrivals, deadlines, frozen owners,
+worker counts and both tie orders. The two controls are 300 and 1,000 ns.
+The ten additional costs double from 2 to 1,024 microseconds per job.
+The sweep was extended beyond 128 microseconds during exploration.
+These hypothetical slowdowns do not estimate hardware performance.
+
+```sh
+d=results/warsaw
+mkdir -m 700 "$d/extended"
+python3 -B python/placement/warsaw_quote_misses.py --stress \
+  --data data/wselob-2017 --lock "$d/owner-maps.lock.json" \
+  --lock-pin "$d/owner-maps.pin" --ledger "$d/quote-lifetimes.tsv" \
+  --output "$d/extended/stress-scores.json"
+python3 -B python/placement/warsaw_quote_miss_traces.py --stress \
+  --data data/wselob-2017 --lock "$d/owner-maps.lock.json" \
+  --lock-pin "$d/owner-maps.pin" --ledger "$d/quote-lifetimes.tsv" \
+  --score-report "$d/extended/stress-scores.json" \
+  --output "$d/extended/stress-traces.json"
+```
+
+Compare both controls with the standard scores. The tracer checks the
+report scope and cost grid to prevent mixing the two experiments.
+At each cost, isolation uses that same service time. A quote can become
+intrinsically late as cost increases, so recoverable counts can fall.
+The first tested cost with a miss only identifies a sampled setting.
+Avoid pooling counts across costs, maps or tie orders as distinct quotes.

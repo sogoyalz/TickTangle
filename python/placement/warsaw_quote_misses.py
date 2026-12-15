@@ -214,19 +214,28 @@ def with_rates(counts):
                 10_000 * (counts["rescues"] - counts["new_harms"]) / eligible if eligible else None}
 
 
-def score_session(jobs, barriers, deadlines, sections, fits, pooled):
+EXTENDED_COSTS_NS = tuple(1_000 * 2**power for power in range(1, 11))
+
+
+def replay_costs(stress):
+    if stress:
+        return (MODEL_COST_NS, 1_000, *EXTENDED_COSTS_NS)
+    return COST_GRID_NS
+
+
+def score_session(jobs, barriers, deadlines, sections, fits, pooled, costs):
     isolated = {
         cost: {symbol: (times + fifo_waits(times, cost))[barriers[symbol]] + cost for symbol, times in jobs.items()}
-        for cost in COST_GRID_NS
+        for cost in costs
     }
     report = {}
     for tie in TIE_ORDERS:
-        results = {str(cost): {} for cost in COST_GRID_NS}
+        results = {str(cost): {} for cost in costs}
         for workers in WORKER_COUNTS:
             owners = fits[str(workers)]["maps"]
             queues = {method: worker_queues(jobs, barriers, owners[method], workers, tie == TIE_ORDERS[1])
                       for method in METHODS}
-            for cost in COST_GRID_NS:
+            for cost in costs:
                 cpu = shared_finishes(queues["cpu"], cost)
                 stable_hash = shared_finishes(queues["hash"], cost)
                 total = Counter()
@@ -265,12 +274,13 @@ def join_day(stocks, day, sections, *, include_actions=False):
     return jobs
 
 
-def evaluate(data, lock, pin, ledger):
+def evaluate(data, lock, pin, ledger, *, stress=False):
+    costs = replay_costs(stress)
     dates, sections, ledger_sha256 = read_ledger(ledger)
     validate_lock(lock, pin, dates)
     sessions = {}
     pooled = {(tie, str(cost), str(workers), symbol): Counter()
-              for tie in TIE_ORDERS for cost in COST_GRID_NS for workers in WORKER_COUNTS for symbol in ORDER_FILES}
+              for tie in TIE_ORDERS for cost in costs for workers in WORKER_COUNTS for symbol in ORDER_FILES}
     with open_stocks(data) as stocks:
         for day in dates:
             daily = {symbol: sections[day, symbol] for symbol in stocks}
@@ -281,12 +291,12 @@ def evaluate(data, lock, pin, ledger):
             sessions[day.isoformat()] = {
                 "jobs": sum(times.size for times in jobs.values()),
                 "censor_reasons": {symbol: section["censored"] for symbol, section in daily.items()},
-                "comparisons": score_session(jobs, barriers, deadlines, daily, lock["fits"], pooled),
+                "comparisons": score_session(jobs, barriers, deadlines, daily, lock["fits"], pooled, costs),
             }
     pooled_report = {}
     for tie in TIE_ORDERS:
         pooled_report[tie] = {}
-        for cost in map(str, COST_GRID_NS):
+        for cost in map(str, costs):
             pooled_report[tie][cost] = {}
             for workers in map(str, WORKER_COUNTS):
                 counts = {symbol: pooled[tie, cost, workers, symbol] for symbol in ORDER_FILES}
@@ -297,10 +307,10 @@ def evaluate(data, lock, pin, ledger):
                     "total": with_rates(total), "symbols": {symbol: with_rates(row) for symbol, row in counts.items()}
                 }
 
-    report = {"schema": 1, "scope": "warsaw_quote_lifetime_misses", "venue": VENUE, "dataset_doi": DATASET_DOI,
+    report = {"schema": 1, "scope": "warsaw_quote_lifetime_misses" + ("_stress" if stress else ""), "venue": VENUE, "dataset_doi": DATASET_DOI,
               "owner_lock_sha256": pin, "quote_ledger_sha256": ledger_sha256, "primary_cost_ns": MODEL_COST_NS,
-              "primary_workers": 2, "primary_tie_order": TIE_ORDERS[0], "costs_ns": list(COST_GRID_NS),
-              "stress_costs_ns": list(STRESS_COSTS_NS), "sessions": sessions, "pooled": pooled_report}
+              "primary_workers": 2, "primary_tie_order": TIE_ORDERS[0], "costs_ns": list(costs),
+              "stress_costs_ns": list(EXTENDED_COSTS_NS if stress else STRESS_COSTS_NS), "sessions": sessions, "pooled": pooled_report}
     return {**report, "report_sha256": digest(report)}
 
 
@@ -311,11 +321,12 @@ def main():
     parser.add_argument("--lock-pin", type=Path, required=True)
     parser.add_argument("--ledger", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True, help="fresh private path under an ignored directory")
+    parser.add_argument("--stress", action="store_true", help="use the extended service-cost sweep")
     args = parser.parse_args()
     try:
         lock = json.loads(args.lock.read_bytes())
         pin = args.lock_pin.read_text(encoding="ascii").strip()
-        write_lock(args.output, evaluate(args.data, lock, pin, args.ledger), private=True)
+        write_lock(args.output, evaluate(args.data, lock, pin, args.ledger, stress=args.stress), private=True)
     except (ImportError, OSError, AttributeError, KeyError, TypeError, ValueError) as error:
         parser.exit(1, f"{error}\n")
 
