@@ -68,8 +68,15 @@ void QuoteLifetimes::set_trading(QuoteStamp stamp, bool trading) {
 }
 
 void QuoteLifetimes::auction_boundary(QuoteStamp stamp) {
+    exclude(stamp, QuoteBoundary::auction);
+}
+
+void QuoteLifetimes::exclude(QuoteStamp stamp, QuoteBoundary boundary) {
+    if (static_cast<std::size_t>(boundary) >= exclusions_.size()) {
+        throw std::invalid_argument("invalid quote boundary");
+    }
     advance(stamp);
-    end_episode(QuoteBoundary::auction);
+    end_episode(boundary);
 }
 
 void QuoteLifetimes::observe(QuoteStamp stamp, const OrderBook& book, QuoteTiming timing) {

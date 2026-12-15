@@ -97,14 +97,12 @@ void write_busy_period(ReplayHistory& history, const ReplayVersionRow& witness) 
 
 void write_versions(ReplayHistory& history, const ticktangle::InstrumentQuoteLifetimes& instrument) {
     using ticktangle::QuoteBoundary;
-    constexpr std::array boundary_names{"nontrading", "auction", "missing_side",
-                                         "zero_price", "locked_or_crossed", "session_end"};
-    static_assert(boundary_names.size() == static_cast<std::size_t>(QuoteBoundary::count));
+    using ticktangle::quote_boundary_names;
     const auto locate = instrument.stock_locate;
     std::cout << "owner\t" << locate << '\t' << history.owner(locate) << '\t' << instrument.padded_symbol << '\n';
-    for (std::size_t reason = 0; reason < boundary_names.size(); ++reason) {
+    for (std::size_t reason = 0; reason < quote_boundary_names.size(); ++reason) {
         if (const auto count = instrument.lifetimes.exclusions(static_cast<QuoteBoundary>(reason)); count != 0) {
-            std::cout << "exclusion\t" << locate << '\t' << boundary_names[reason] << '\t' << count << '\n';
+            std::cout << "exclusion\t" << locate << '\t' << quote_boundary_names[reason] << '\t' << count << '\n';
         }
     }
     history.for_each_version(locate, [&](const ReplayVersionRow& row) {
@@ -114,7 +112,7 @@ void write_versions(ReplayHistory& history, const ticktangle::InstrumentQuoteLif
         if (version.successor) {
             std::cout << version.successor->ordinal << '\t' << version.successor->time_ns << "\t-\n";
         } else {
-            std::cout << "-\t-\t" << boundary_names.at(static_cast<std::size_t>(version.censor.value())) << '\n';
+            std::cout << "-\t-\t" << quote_boundary_names.at(static_cast<std::size_t>(version.censor.value())) << '\n';
         }
     });
 }

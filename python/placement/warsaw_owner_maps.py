@@ -34,20 +34,20 @@ def midnight_ns(day):
     return int(datetime.combine(day, time.min, WARSAW).timestamp()) * 1_000_000_000
 
 
-def read_session(table, day, instrument, *, update_times=None):
+def read_session(table, day, instrument, *, update_times=None, fields=FIELDS, consume_rows=None):
     import numpy as np
 
-    fields = table.dtype.fields or {}
-    if table.ndim != 1 or not len(table) or not set(FIELDS).issubset(fields):
+    schema = table.dtype.fields or {}
+    if table.ndim != 1 or not len(table) or not set(fields).issubset(schema):
         raise ValueError("missing fields or empty order table")
-    if (any(fields[name][0].kind not in "iu" for name in ("symbol_idx", "time")) or
-            fields["action_type"][0].kind != "S"):
+    if (any(schema[name][0].kind not in "iu" for name in fields if name != "action_type") or
+            schema["action_type"][0].kind != "S"):
         raise ValueError("invalid order table field types")
 
     first_ns, end_ns = midnight_ns(day), midnight_ns(day + timedelta(days=1))
     previous_ns = first_ns
     counts = Counter()
-    columns = table.fields(FIELDS)
+    columns = table.fields(fields)
     reset_byte = RESET.encode("ascii")
     for offset in range(0, len(table), CHUNK_ROWS):
         rows = columns[offset:offset + CHUNK_ROWS]
@@ -68,6 +68,8 @@ def read_session(table, day, instrument, *, update_times=None):
             counts[action] += int(count)
         if update_times is not None:
             update_times.append(timestamps[actions != reset_byte].astype(np.int64, copy=False))
+        if consume_rows is not None:
+            consume_rows(rows)
         previous_ns = last_ns
 
     if not any(counts[action] for action in UPDATE_ACTIONS):
@@ -90,7 +92,7 @@ def open_stock(path, expected_hash):
             yield archive
 
 
-def read_stock_session(archive, path, instrument, day, *, update_times=None):
+def read_stock_session(archive, path, instrument, day, *, update_times=None, fields=FIELDS, consume_rows=None):
     import h5py
 
     key = f"d{day:%Y%m%d}/table"
@@ -100,7 +102,7 @@ def read_stock_session(archive, path, instrument, day, *, update_times=None):
             raise ValueError("missing order table")
         if not isinstance(table, h5py.Dataset):
             raise ValueError("expected an HDF5 order table")
-        return read_session(table, day, instrument, update_times=update_times)
+        return read_session(table, day, instrument, update_times=update_times, fields=fields, consume_rows=consume_rows)
     except (OSError, ValueError) as error:
         raise ValueError(f"{path.name}, {day}: {error}") from error
 

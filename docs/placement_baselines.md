@@ -300,3 +300,42 @@ python3 -B python/placement/warsaw_held_out.py \
 The private report contains every session and cost, both maps' metrics, and
 the paired CPU-minus-hash differences. The cost settings are simulation
 assumptions. Keep the report and its provenance under ignored `results/`.
+
+### Warsaw quote lifetime replay
+
+Replay the verified WSELOB-2017 order tables using the native order book
+and quote lifetime engine. The loader retains each instrument table's
+one-based row ordinal and UTC timestamp. Within an instrument, Warsaw
+identifies a live order by its order date and order ID. The replay supports
+adds, deletes, modifications, retransmissions, and book resets. It
+normalizes prices to integer ticks of 1/10,000 PLN. Modifications and
+retransmissions of live orders retain fields marked as missing.
+
+The fixed analysis window is 10:00–16:00 Europe/Warsaw, with 16:00 excluded.
+Updates before the window build the opening book, and all table rows are
+checked for valid ordering and lifecycle operations. The order tables
+supply no explicit continuous-trading status. A reset, a missing side,
+an unpriced resting order, a locked or crossed book, or the end of the
+window ends the current quote episode. A version requires a bid or ask
+price change after the first valid group in its episode. Equal timestamps
+use the final price pair and last source row of the group. A version's
+lifetime ends at the next price-changing group in the same valid episode.
+An episode boundary censors the last version.
+
+```sh
+cmake --preset dev
+cmake --build build/dev --target warsaw_quote_replay
+mkdir -p results/warsaw
+python3 -B python/placement/warsaw_quote_replay.py build/dev/warsaw_quote_replay \
+  --data data/wselob-2017 \
+  --replay-date 2017-01-16 --replay-date 2017-01-17 \
+  --replay-date 2017-01-18 --replay-date 2017-01-19 --replay-date 2017-01-20 \
+  --output results/warsaw/quote-lifetimes.tsv
+```
+
+Each session block identifies the date, instrument, source SHA-256, and
+window bounds. Version rows give the barrier ordinal, barrier time, bid
+and ask ticks, successor ordinal and time, lifetime in nanoseconds, and
+censor reason. Each block also contains source action counts, exclusions,
+and totals. The completed ledger ends with a SHA-256 and is published
+locally with owner-only permissions under ignored `results/`.

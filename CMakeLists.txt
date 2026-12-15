@@ -57,6 +57,9 @@ target_link_libraries(native_clock_probe PRIVATE ticktangle_native_replay)
 add_executable(replay_rows apps/replay_rows.cpp)
 target_link_libraries(replay_rows PRIVATE ticktangle_simulation)
 
+add_executable(warsaw_quote_replay apps/warsaw_quote_replay.cpp)
+target_link_libraries(warsaw_quote_replay PRIVATE ticktangle_order_book)
+
 add_executable(native_timing benchmarks/native_timing.cpp)
 target_link_libraries(native_timing PRIVATE ticktangle_order_book)
 
@@ -82,6 +85,9 @@ if(BUILD_TESTING)
              COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_warsaw_owner_maps.py")
     add_test(NAME placement.warsaw_held_out
              COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_warsaw_held_out.py")
+    add_test(NAME orderbook.warsaw_quote_replay
+             COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_warsaw_quote_replay.py"
+                     "$<TARGET_FILE:warsaw_quote_replay>")
     add_test(NAME simulation.deterministic_receipt
              COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_replay_receipt.py"
                      "$<TARGET_FILE:replay_rows>")

@@ -21,7 +21,14 @@ struct QuotePrices {
     bool operator==(const QuotePrices&) const = default;
 };
 
-enum class QuoteBoundary { nontrading, auction, missing_side, zero_price, locked_or_crossed, session_end, count };
+enum class QuoteBoundary {
+    nontrading, auction, missing_side, zero_price, locked_or_crossed, session_end, book_reset, count
+};
+
+inline constexpr std::array quote_boundary_names{
+    "nontrading", "auction", "missing_side", "zero_price", "locked_or_crossed", "session_end", "book_reset"
+};
+static_assert(quote_boundary_names.size() == static_cast<std::size_t>(QuoteBoundary::count));
 
 struct QuoteVersion {
     QuotePrices prices;
@@ -52,6 +59,8 @@ public:
     // Repeated status values preserve the current episode.
     void set_trading(QuoteStamp stamp, bool trading);
     void auction_boundary(QuoteStamp stamp);
+    // End the current valid episode at a source boundary.
+    void exclude(QuoteStamp stamp, QuoteBoundary boundary);
     void observe(QuoteStamp stamp, const OrderBook& book, QuoteTiming timing = {});
     void finish();
 
