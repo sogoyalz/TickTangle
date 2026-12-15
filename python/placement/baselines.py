@@ -107,12 +107,7 @@ def load_day(path, costs, bucket_ns, open_ns):
     return daily, buckets, archive_hash, receipt_hash
 
 
-def fit(training, costs, workers, seed, bucket_ns, open_ns, *, include_co_burst=False):
-    if not training or not 1 <= workers <= 65535 or seed < 0 or bucket_ns <= 0 or open_ns < 0:
-        raise ValueError("invalid training or placement settings")
-    if set(costs) != set(TYPES) or any(type(value) is not int or value <= 0 for value in costs.values()):
-        raise ValueError("supply positive integer costs for all seven order updates")
-
+def collect_training(training, costs, bucket_ns, open_ns, *, include_co_burst):
     features = {}
     demand = {}
     sources = []
@@ -135,6 +130,18 @@ def fit(training, costs, workers, seed, bucket_ns, open_ns, *, include_co_burst=
             for (symbol, bucket), work in buckets.items():
                 demand[symbol][day, bucket] = work
 
+    return features, demand, sources
+
+
+def fit(training, costs, workers, seed, bucket_ns, open_ns, *, include_co_burst=False):
+    if not training or not 1 <= workers <= 65535 or seed < 0 or bucket_ns <= 0 or open_ns < 0:
+        raise ValueError("invalid training or placement settings")
+    if set(costs) != set(TYPES) or any(type(value) is not int or value <= 0 for value in costs.values()):
+        raise ValueError("supply positive integer costs for all seven order updates")
+
+    features, demand, sources = collect_training(
+        training, costs, bucket_ns, open_ns, include_co_burst=include_co_burst
+    )
     maps = {
         "hash": {symbol: stable_owner(symbol, seed, workers) for symbol in features},
         "random": random_owners(features, seed, workers),

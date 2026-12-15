@@ -22,10 +22,10 @@ from co_burst import place_co_burst, placement_objective
 RUNNER = ROOT / "python" / "analysis" / "replay_receipt.py"
 
 
-def run(executable, archive, *options, check=True):
+def run(executable, archive, *options, check=True, cost=1):
     return subprocess.run(
         [sys.executable, "-B", RUNNER, executable, archive, "--workers", "2",
-         "--cost-ns", "1", *options],
+         "--cost-ns", str(cost), *options],
         capture_output=True, check=check, timeout=20,
     )
 
@@ -100,12 +100,12 @@ def check_co_burst_objective():
         assert place_co_burst(dict(reversed(list(generated.items()))), workers, bucket_ns)[0] == owners
 
 
-def co_burst_training_fixture(close_time):
+def co_burst_training_fixture(close_time, aligned_time=2):
     symbols = {1: b"AAPL    ", 2: b"IBM     ", 3: b"NVDA    "}
     records = [frame(b"S", 0, 0, b"O")]
     records.extend(frame(b"R", locate, 0, symbol + bytes(20)) for locate, symbol in symbols.items())
     records.append(frame(b"S", 0, 1, b"Q"))
-    for locate, timestamp in ((1, 2), (3, 2), (2, 12)):
+    for locate, timestamp in ((1, aligned_time), (3, aligned_time), (2, 12)):
         for order in range(1, 9):
             fields = struct.pack(">QcI8sI", locate * 100 + order, b"B", 10, symbols[locate], 100)
             records.append(frame(b"A", locate, timestamp, fields))

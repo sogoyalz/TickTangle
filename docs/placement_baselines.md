@@ -73,3 +73,41 @@ evaluation for a three-symbol fixture, and a full-recomputation greedy
 reference on generated inputs. The candidate remains experimental. The
 held-out market evaluation and the predeclared empirical promotion gate
 remain open.
+
+## Development sensitivity and shifted-training control
+
+Use receipts generated with the same worker count and constant service cost.
+The command requires explicit training and development inputs. It does not
+accept final evaluation inputs. Keep those archives separate.
+
+```sh
+python3 -B python/placement/sensitivity.py build/dev/replay_rows \
+  --workers 2 --cost-ns 300 --open-ns 34200000000000 \
+  --training 2026-01-05 train-1.tsv \
+  --training 2026-01-06 train-2.tsv \
+  --development 2026-01-07 dev-1.tsv dev-1.gz > sensitivity.json
+```
+
+The runner fits 10, 100, and 1,000 µs buckets with the session-open anchor
+and with a half-bucket offset. It reports daily isolation-recoverable miss
+counts for the candidate and three greedy baselines. It chooses a bucket
+size from the anchored settings, preferring 100 µs and then smaller sizes
+on ties. Half-bucket results are diagnostics. It chooses the comparator at
+the anchored 100 µs setting, breaking ties by CPU, volume, then peak.
+
+With the selected bucket size fixed, each control circularly rotates the
+work of each stock within each five-minute training block and date using
+an independent seeded whole-bucket offset. Sparse rotation preserves
+total work and peaks within each block. Refits use the unmodified
+development archives and the same worker count and cost. The report
+checks that source jobs, quote versions, and isolated timings agree
+across maps. It records daily counts, seeds, the aligned gain against
+the fixed comparator, and the nearest-rank 95th percentile of shifted
+gains. Gains sum daily differences in recoverable misses. Every candidate
+uses the same development days.
+
+The default is 99 shifts. Fewer shifts can exercise the runner for
+diagnostics. The synthetic integration test shows sensitivity to a
+half-bucket offset and to the larger bucket, and checks repeat-run
+identity. A gain beyond the shifted controls describes the development
+comparison. Market validation remains open.
