@@ -202,6 +202,7 @@ fit and owner digests, cost, and worker count. The receipt includes the
 resolved owner's map hash and is published only when the replayed archive
 matches the archive identified during resolution. Use the same lock and
 directory receipt with `--baseline hash` to produce the paired receipt.
+
 ## Warsaw Stock Exchange owner maps
 
 The Warsaw fit uses the five WSELOB-2017 v1 order files. Adam Marszałek
@@ -239,3 +240,41 @@ provenance and map digests. Keep it under ignored `results/` and keep the
 downloads under ignored `data/`. Keep the map digests private too, since
 the small set of worker assignments can be enumerated. This is a Warsaw
 placement fit. The Phase 7 Nasdaq lock has its own inputs and protocol.
+
+### Held-out Warsaw sessions
+
+Use January 16–20, 2017, the trading week after the January 9–13 fit.
+Evaluate both frozen maps on each session for one, two, and four workers.
+Compare paired session-level p99 queue wait and the busiest worker's total
+modeled work. Also record how many jobs waited, total queue wait, and maximum
+queue wait. The one-worker runs must agree.
+
+Record the original lock digest before looking at held-out outcomes. Keep the
+pin alongside the private lock. From the repository root, run:
+
+```sh
+(
+  umask 077
+  set -C
+  python3 -c 'import json, sys; print(json.load(sys.stdin)["lock_sha256"])' \
+    < results/warsaw/owner-maps.lock.json > results/warsaw/owner-maps.pin
+)
+python3 -B python/placement/warsaw_held_out.py \
+  --data data/wselob-2017 \
+  --lock results/warsaw/owner-maps.lock.json \
+  --lock-pin results/warsaw/owner-maps.pin \
+  --evaluation-date 2017-01-16 --evaluation-date 2017-01-17 \
+  --evaluation-date 2017-01-18 --evaluation-date 2017-01-19 \
+  --evaluation-date 2017-01-20 \
+  --output results/warsaw/held-out.json
+```
+
+The evaluator uses the original order files and checks their digests. Every
+session must follow all training dates and contain valid data for all five
+stocks. Within each session, each worker processes its updates in timestamp
+order from an empty queue at 300 ns per update. Book resets are excluded,
+as in the fit. Equal-time jobs assigned to the same worker all have the same
+cost, so changing their order leaves the reported wait distribution
+unchanged. The p99 uses the nearest rank across all jobs, including zero
+waits. These are simulated queue metrics based on archived timestamps.
+The report stays in ignored `results/` with owner-only permissions.

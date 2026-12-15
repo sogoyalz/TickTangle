@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 from collections import Counter
+from contextlib import contextmanager
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -33,7 +34,7 @@ def midnight_ns(day):
     return int(datetime.combine(day, time.min, WARSAW).timestamp()) * 1_000_000_000
 
 
-def read_session(table, day, instrument):
+def read_session(table, day, instrument, *, update_times=None):
     import numpy as np
 
     fields = table.dtype.fields or {}
@@ -47,11 +48,12 @@ def read_session(table, day, instrument):
     previous_ns = first_ns
     counts = Counter()
     columns = table.fields(FIELDS)
+    reset_byte = RESET.encode("ascii")
     for offset in range(0, len(table), CHUNK_ROWS):
         rows = columns[offset:offset + CHUNK_ROWS]
         timestamps = rows["time"]
         actions = rows["action_type"]
-        if offset == 0 and actions[0] != RESET.encode("ascii"):
+        if offset == 0 and actions[0] != reset_byte:
             raise ValueError("session must begin with an explicit book reset")
         last_ns = int(timestamps[-1])
         if (int(timestamps[0]) < previous_ns or last_ns >= end_ns or
@@ -64,6 +66,8 @@ def read_session(table, day, instrument):
             if action not in (*UPDATE_ACTIONS, RESET):
                 raise ValueError(f"unsupported Warsaw order action {action!r}")
             counts[action] += int(count)
+        if update_times is not None:
+            update_times.append(timestamps[actions != reset_byte].astype(np.int64, copy=False))
         previous_ns = last_ns
 
     if not any(counts[action] for action in UPDATE_ACTIONS):
@@ -71,10 +75,10 @@ def read_session(table, day, instrument):
     return dict(counts)
 
 
-def read_stock(directory, symbol, instrument, expected_hash, dates):
+@contextmanager
+def open_stock(path, expected_hash):
     import h5py
 
-    path = directory / f"{symbol}_lob_2017_zlib.h5"
     with path.open("rb") as source:
         sha256 = hashlib.sha256()
         for block in iter(lambda: source.read(1024 * 1024), b""):
@@ -83,15 +87,28 @@ def read_stock(directory, symbol, instrument, expected_hash, dates):
             raise ValueError(f"{path.name}: SHA-256 does not match WSELOB-2017 input")
         source.seek(0)
         with h5py.File(source, "r") as archive:
-            sessions = {}
-            for day in dates:
-                try:
-                    table = archive[f"d{day:%Y%m%d}/table"]
-                    if not isinstance(table, h5py.Dataset):
-                        raise ValueError("expected an HDF5 order table")
-                    sessions[day.isoformat()] = read_session(table, day, instrument)
-                except (KeyError, OSError, ValueError) as error:
-                    raise ValueError(f"{path.name}, {day}: {error}") from error
+            yield archive
+
+
+def read_stock_session(archive, path, instrument, day, *, update_times=None):
+    import h5py
+
+    key = f"d{day:%Y%m%d}/table"
+    try:
+        table = archive.get(key)
+        if table is None:
+            raise ValueError("missing order table")
+        if not isinstance(table, h5py.Dataset):
+            raise ValueError("expected an HDF5 order table")
+        return read_session(table, day, instrument, update_times=update_times)
+    except (OSError, ValueError) as error:
+        raise ValueError(f"{path.name}, {day}: {error}") from error
+
+
+def read_stock(directory, symbol, instrument, expected_hash, dates):
+    path = directory / f"{symbol}_lob_2017_zlib.h5"
+    with open_stock(path, expected_hash) as archive:
+        sessions = {day.isoformat(): read_stock_session(archive, path, instrument, day) for day in dates}
     return {"sha256": expected_hash, "sessions": sessions}
 
 
