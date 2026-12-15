@@ -20,7 +20,7 @@ class ScratchLog {
     static_assert(std::is_trivially_copyable_v<Record>);
 
 public:
-    ScratchLog() : file_(open_scratch(), std::fclose) {}
+    ScratchLog() : file_(open_scratch()) {}
 
     [[nodiscard]] std::uint64_t size() const noexcept { return size_; }
 
@@ -105,7 +105,11 @@ private:
         position_ += records.size();
     }
 
-    std::unique_ptr<std::FILE, decltype(&std::fclose)> file_;
+    struct CloseFile {
+        void operator()(std::FILE* file) const noexcept { std::fclose(file); }
+    };
+
+    std::unique_ptr<std::FILE, CloseFile> file_;
     std::uint64_t position_ = 0;
     std::uint64_t size_ = 0;
     bool writing_ = false;
