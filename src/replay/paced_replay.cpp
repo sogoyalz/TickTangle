@@ -30,7 +30,7 @@ struct ReplayWorker {
 
     SpscRing ring;
     std::size_t completed_jobs = 0;
-    std::exception_ptr error;
+    std::optional<PacedReplayFailure> failure;
 };
 
 std::vector<OrderBook*> route_books(const InitializedReplayWindow& window,
@@ -65,7 +65,8 @@ std::vector<OrderBook*> route_books(const InitializedReplayWindow& window,
 
 } // namespace
 
-PacedReplayResult run_paced_replay(const InitializedReplayWindow& window, std::size_t ring_capacity) {
+PacedReplayResult run_paced_replay(const InitializedReplayWindow& window, std::size_t ring_capacity,
+                                  std::size_t max_timing_rows) {
     const auto worker_count = window.backlog_at_measurement.size();
     if (worker_count == 0 || std::cmp_greater(worker_count, std::latch::max()) ||
         window.first_measured_job >= window.jobs.size() || window.jobs.front().due_offset_ns != 0) {
@@ -77,7 +78,8 @@ PacedReplayResult run_paced_replay(const InitializedReplayWindow& window, std::s
     }
 
     PacedReplayResult result;
-    result.attempts.resize(window.jobs.size());
+    result.planned_jobs = window.jobs.size();
+    result.attempts.resize(std::min(result.planned_jobs, max_timing_rows));
     result.final_books = window.initial_books;
     const auto routed = route_books(window, result.final_books);
 
@@ -99,27 +101,29 @@ PacedReplayResult run_paced_replay(const InitializedReplayWindow& window, std::s
     for (auto& state : workers) {
         threads.emplace_back([&, worker = state.get()](std::stop_token stop) {
             ready.count_down();
-            try {
-                for (;;) {
-                    // Observe closure before probing the ring so an empty
-                    // read after closure is guaranteed to include the final push.
-                    const bool draining = closed.load(std::memory_order_acquire) || stop.stop_requested();
-                    std::size_t index;
-                    if (worker->ring.try_pop(index)) {
-                        auto& timing = result.attempts[index];
-                        timing.worker_start_ns = elapsed();
+            for (;;) {
+                // Observe closure before probing the ring so an empty
+                // read after closure is guaranteed to include the final push.
+                const bool draining = closed.load(std::memory_order_acquire) || stop.stop_requested();
+                std::size_t index;
+                if (worker->ring.try_pop(index)) {
+                    auto& timing = result.attempts[index];
+                    timing.worker_start_ns = elapsed();
+                    try {
                         routed[index]->apply(window.jobs[index].delta);
-                        timing.worker_finish_ns = elapsed();
-                        ++worker->completed_jobs;
-                    } else if (draining) {
+                    } catch (...) {
+                        worker->failure = PacedReplayFailure{PacedReplayFailureReason::worker_error, index,
+                                                             std::current_exception()};
+                        failed.store(true, std::memory_order_release);
                         return;
-                    } else {
-                        std::this_thread::yield();
                     }
+                    timing.worker_finish_ns = elapsed();
+                    ++worker->completed_jobs;
+                } else if (draining) {
+                    return;
+                } else {
+                    std::this_thread::yield();
                 }
-            } catch (...) {
-                worker->error = std::current_exception();
-                failed.store(true, std::memory_order_release);
             }
         });
     }
@@ -150,26 +154,32 @@ PacedReplayResult run_paced_replay(const InitializedReplayWindow& window, std::s
         return false;
     };
 
-    result.first_full_job = detail::dispatch_schedule(
+    const auto dispatch = detail::dispatch_schedule(
         window.jobs, result.attempts, wait_until, elapsed,
         [&](std::size_t index) -> SpscRing& { return workers[index]->ring; });
     closed.store(true, std::memory_order_release);
     for (auto& thread : threads) {
         thread.join();
     }
+    result.published_jobs = dispatch.published_jobs;
+    result.attempts.resize(dispatch.attempted_jobs);
+    result.failure = dispatch.failure;
+    if (result.failure && result.failure->reason == PacedReplayFailureReason::ring_full) {
+        result.first_full_job = result.failure->job_index;
+    }
     for (const auto& worker : workers) {
-        if (worker->error) {
-            std::rethrow_exception(worker->error);
-        }
         result.completed_jobs += worker->completed_jobs;
+        if (worker->failure && (!result.failure || worker->failure->job_index < result.failure->job_index)) {
+            result.failure = worker->failure;
+        }
     }
-
-    const auto published = result.first_full_job.value_or(window.jobs.size());
-    if (published != result.completed_jobs) {
-        throw std::logic_error("native replay did not drain the published jobs");
-    }
-    if (result.first_full_job) {
-        result.attempts.resize(published + 1);
+    if (!result.failure || result.failure->reason != PacedReplayFailureReason::worker_error) {
+        if (const auto timing_failure = detail::audit_dispatch_timings(window.jobs, result.attempts,
+                                                                       result.published_jobs)) {
+            result.failure = timing_failure;
+        } else if (result.completed_jobs != result.published_jobs) {
+            result.failure = PacedReplayFailure{PacedReplayFailureReason::missing_completion, std::nullopt};
+        }
     }
     return result;
 }

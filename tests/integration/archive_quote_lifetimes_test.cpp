@@ -271,7 +271,7 @@ void verify_native_window() {
     const auto short_end = apply_prefix(short_prefix, short_prefix.jobs.size());
     const auto long_end = apply_prefix(long_prefix, long_prefix.jobs.size());
     const auto paced = run_paced_replay(short_prefix, 8);
-    require(!paced.first_full_job && paced.completed_jobs == short_prefix.jobs.size(),
+    require(paced.valid() && paced.completed_jobs == short_prefix.jobs.size(),
             "initialized archive window did not drain in paced replay");
     for (const auto locate : {1, 2}) {
         require(short_boundary.at(locate).orders() == long_boundary.at(locate).orders() &&

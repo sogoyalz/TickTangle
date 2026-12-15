@@ -69,8 +69,14 @@ ctest --preset dev -R replay.spsc_ring
 ## Paced dispatch
 
 Pass an initialized window and the per-worker ring capacity to
-`run_paced_replay` in `ticktangle/paced_replay.hpp`. It clones the initial
-books, assigns each book a single writer, and waits for the worker threads
+`run_paced_replay` in `ticktangle/paced_replay.hpp`. The optional third
+argument limits the total timestamp rows, including warm-up jobs, and
+defaults to 1,000,000. Storage is allocated before pacing, with at most
+one row per planned job. If the next job has no row, dispatch stops before
+attempting it. A zero-row budget finishes with no jobs published.
+
+The replay clones the initial books, assigns each book a single writer,
+and waits for the worker threads
 to be ready before choosing a common steady-clock origin. The caller
 dispatches in feed order at the original 1× offsets. Long waits sleep and
 the last 50 µs use clock polling. Overdue jobs go out immediately and
@@ -80,13 +86,23 @@ The result returns the drained books and timing rows indexed by job, including
 warm-up jobs. Each row records the due offset, actual dispatch attempt,
 pre-publication time, and worker start and finish. Dispatch lag is
 `attempt_ns - due_ns`. The interval from pre-publication to worker start
-includes publication overhead. A full queue sets `first_full_job`, leaves
-worker timestamps empty on that rejected attempt, and returns the books
-after draining the published prefix. Treat that result as an invalid trial.
-Worker exceptions propagate after the threads join.
+includes publication overhead. Check `valid()` before using a trial.
+The result includes planned, published, and completed job counts, and an
+invalid result carries a failure reason and a job index when available.
+Ring or timestamp exhaustion stops dispatch and drains the published
+prefix. A full ring includes the rejected attempt in the timing rows and
+sets `first_full_job`. A full timestamp log identifies the first unlogged
+job in `failure.job_index`.
+
+When a worker throws, its queue stops processing and the other workers
+drain their published jobs. The result retains the attempt timings and
+the original exception in `failure.worker_error`. Invalid setup still
+throws. The post-run audit also flags missing completion records and
+invalid timestamp ordering.
 
 The synthetic tests force late dispatch and a full ring with a controlled
-clock, then check timing order and prefix drain with live worker threads.
+clock, inject missing and backwards timestamps, and check prefix drain and
+worker failure with live threads.
 The archive test compares final orders and price levels against serial
 replay. These checks establish the dispatch contract. Native miss scoring
 and a hardware pacing budget still require validation.

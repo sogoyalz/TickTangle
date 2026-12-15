@@ -32,14 +32,15 @@ void check_late_schedule() {
     std::array rings{SpscRing(4), SpscRing(4)};
     std::uint64_t now = 0;
     std::vector<std::uint64_t> waits;
-    const auto full = detail::dispatch_schedule(jobs, timings, [&](auto due) {
+    const auto progress = detail::dispatch_schedule(jobs, timings, [&](auto due) {
         waits.push_back(due);
         // Stall the dispatcher while the first job is still queued.
         now = waits.size() == 2 ? 40 : std::max(now, due);
         return true;
     }, [&] { return now; }, [&](auto worker) -> SpscRing& { return rings[worker]; });
 
-    require(!full && waits == std::vector<std::uint64_t>{0, 10, 10, 20, 100},
+    require(!progress.failure && progress.published_jobs == jobs.size() &&
+                waits == std::vector<std::uint64_t>{0, 10, 10, 20, 100},
             "dispatcher moved a deadline after falling behind");
     require(timings[1].due_ns == 10 && timings[1].attempt_ns == 40 &&
                 timings[2].due_ns == 10 && timings[2].attempt_ns == 40 &&
@@ -61,12 +62,14 @@ void check_full_schedule() {
     std::array<NativeDispatchTiming, jobs.size()> timings{};
     std::array rings{SpscRing(2), SpscRing(2)};
     std::size_t waits = 0;
-    const auto full = detail::dispatch_schedule(jobs, timings, [&](auto) {
+    const auto progress = detail::dispatch_schedule(jobs, timings, [&](auto) {
         ++waits;
         return true;
     }, [] { return 5; }, [&](auto worker) -> SpscRing& { return rings[worker]; });
 
-    require(full == 3 && waits == 4 && timings[3].due_ns == 0 && timings[3].attempt_ns == 5 &&
+    require(progress.failure && progress.failure->reason == PacedReplayFailureReason::ring_full &&
+                progress.failure->job_index == 3 && progress.published_jobs == 3 &&
+                progress.attempted_jobs == 4 && waits == 4 && timings[3].due_ns == 0 && timings[3].attempt_ns == 5 &&
                 timings[3].before_publish_ns == 5 && !timings[3].worker_start_ns,
             "full dispatch failed to record the first rejected attempt and stop");
     std::size_t index = 0;
@@ -91,8 +94,9 @@ InitializedReplayWindow make_window() {
 
 void check_live_pacing() {
     const auto window = make_window();
-    const auto result = run_paced_replay(window, 4);
-    require(!result.first_full_job && result.completed_jobs == window.jobs.size() &&
+    const auto result = run_paced_replay(window, 4, window.jobs.size());
+    require(result.valid() && !result.first_full_job && result.planned_jobs == window.jobs.size() &&
+                result.published_jobs == window.jobs.size() && result.completed_jobs == window.jobs.size() &&
                 result.attempts.size() == window.jobs.size(), "live replay did not drain every job");
     std::array<std::uint64_t, 2> last_finish{};
     std::uint64_t last_attempt = 0;
@@ -128,7 +132,8 @@ void check_live_burst_drain() {
 
     const auto result = run_paced_replay(window, 1);
     const auto published = result.first_full_job.value_or(window.jobs.size());
-    require(result.completed_jobs == published &&
+    require(result.valid() == !result.first_full_job && result.published_jobs == published &&
+                result.completed_jobs == published &&
                 result.attempts.size() == published + result.first_full_job.has_value(),
             "live burst did not finish exactly the published prefix");
     const auto& orders = result.final_books.at(1).orders();
@@ -141,9 +146,75 @@ void check_live_burst_drain() {
     // Where the worker falls behind, the exact cutoff depends on scheduling.
     if (result.first_full_job) {
         const auto& rejected = result.attempts.back();
-        require(!rejected.worker_start_ns && !rejected.worker_finish_ns,
+        require(result.failure && result.failure->reason == PacedReplayFailureReason::ring_full &&
+                    result.failure->job_index == result.first_full_job &&
+                    !rejected.worker_start_ns && !rejected.worker_finish_ns,
                 "rejected job appeared to run on the worker");
     }
+}
+
+void check_timing_capacity() {
+    const auto window = make_window();
+    for (const std::size_t capacity : {0, 3}) {
+        const auto result = run_paced_replay(window, 4, capacity);
+        require(!result.valid() && result.failure &&
+                    result.failure->reason == PacedReplayFailureReason::timestamp_capacity &&
+                    result.failure->job_index == capacity && !result.first_full_job &&
+                    result.planned_jobs == window.jobs.size() && result.published_jobs == capacity &&
+                    result.completed_jobs == capacity && result.attempts.size() == capacity,
+                "overflowing the timestamp budget did not stop and drain the logged prefix");
+        require(result.final_books.at(1).orders() == window.initial_books.at(1).orders() &&
+                    result.final_books.at(2).orders().contains(1) == (capacity == 3),
+                "an unlogged job changed the final books");
+        for (const auto& timing : result.attempts) {
+            require(timing.attempt_ns >= timing.due_ns && timing.worker_finish_ns,
+                    "timestamp overflow erased the published prefix's diagnostics");
+        }
+    }
+}
+
+void check_worker_failure() {
+    auto window = make_window();
+    window.jobs[1].delta.update = DeleteOrder{999};
+    const auto result = run_paced_replay(window, 4);
+    require(!result.valid() && result.failure && result.failure->reason == PacedReplayFailureReason::worker_error &&
+                result.failure->job_index == 1 && result.failure->worker_error &&
+                result.completed_jobs < result.published_jobs && result.attempts.size() == result.published_jobs &&
+                result.attempts[1].worker_start_ns && !result.attempts[1].worker_finish_ns &&
+                result.final_books.at(1).orders().contains(1) && !result.final_books.at(1).orders().contains(2),
+            "worker failure looked complete, hid its diagnostics, or continued mutating its book");
+    try {
+        std::rethrow_exception(result.failure->worker_error);
+    } catch (const std::invalid_argument&) {
+        return;
+    }
+    throw std::logic_error("worker diagnostic lost the original exception");
+}
+
+void check_timing_audit() {
+    const std::array jobs{add(1, 0, 0, 1, 1), add(2, 10, 0, 1, 2)};
+    const std::array<NativeDispatchTiming, 2> complete{{{0, 1, 2, 3, 4}, {10, 11, 12, 13, 14}}};
+    require(!detail::audit_dispatch_timings(jobs, complete, 2), "complete timing rows failed audit");
+
+    auto timings = complete;
+    timings[1].worker_finish_ns.reset();
+    const auto missing = detail::audit_dispatch_timings(jobs, timings, 2);
+    require(missing && missing->reason == PacedReplayFailureReason::missing_completion && missing->job_index == 1,
+            "a missing worker finish passed audit");
+    const auto dropped = detail::audit_dispatch_timings(jobs, std::span{complete}.first(1), 2);
+    require(dropped && dropped->reason == PacedReplayFailureReason::missing_completion && dropped->job_index == 1,
+            "a dropped timing row passed audit");
+
+    timings = complete;
+    timings[1].worker_finish_ns = 12;
+    const auto backwards = detail::audit_dispatch_timings(jobs, timings, 2);
+    require(backwards && backwards->reason == PacedReplayFailureReason::invalid_timestamp &&
+                backwards->job_index == 1,
+            "a backwards worker timestamp passed audit");
+    timings[1].worker_start_ns.reset();
+    timings[1].worker_finish_ns.reset();
+    require(!detail::audit_dispatch_timings(jobs, timings, 1),
+            "a recorded full-ring attempt required worker timestamps");
 }
 
 template <typename Modify>
@@ -166,14 +237,15 @@ int main() {
         check_full_schedule();
         check_live_pacing();
         check_live_burst_drain();
+        check_timing_capacity();
+        check_worker_failure();
+        check_timing_audit();
         check_rejected([](auto& window) { window.jobs[1].worker = 1; }, "split book ownership accepted");
         check_rejected([](auto& window) { window.jobs[1].due_offset_ns = 1; }, "inverted due time accepted");
         check_rejected([](auto& window) { window.jobs[1].ordinal = 2; }, "invalid source order accepted");
         check_rejected([](auto& window) {
             window.jobs.back().due_offset_ns = std::numeric_limits<std::uint64_t>::max();
         }, "unrepresentable due time accepted");
-        check_rejected([](auto& window) { window.jobs[1].delta.update = DeleteOrder{999}; },
-                       "worker error produced a replay result");
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;
