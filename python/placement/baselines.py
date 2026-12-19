@@ -1,6 +1,7 @@
 """Fit deterministic placement baselines from explicitly named training receipts."""
 
 import argparse
+from receipt import validate_receipt
 import hashlib
 import json
 import sys
@@ -8,10 +9,10 @@ from collections import Counter
 from datetime import date
 from pathlib import Path
 
-from co_burst import place_co_burst, placement_objective
+from co_burst import place_co_burst, place_squared_load, placement_objective
 
 METHODS = ("hash", "random", "volume", "cpu", "peak")
-PLACEMENT_METHODS = (*METHODS, "co_burst")
+PLACEMENT_METHODS = (*METHODS, "co_burst", "squared_load")
 TYPES = "AFECXDU"
 VENUE = "XNAS"
 
@@ -51,6 +52,8 @@ def pack(features, workers, weight):
 
 
 def read_receipt(path, consume, *, digest_field="receipt_sha256"):
+    if digest_field == "receipt_sha256":
+        return validate_receipt(path, consume)["receipt_sha256"]
     digest = hashlib.sha256()
     marker = (digest_field + "\t").encode("ascii")
     with path.open("rb") as source:
@@ -100,12 +103,13 @@ def load_day(path, costs, bucket_ns, open_ns):
             daily[symbol]["work_ns"] += cost
             jobs += 1
 
-    receipt_hash = read_receipt(path, consume)
+    meta = validate_receipt(path, consume)
+    receipt_hash = meta["receipt_sha256"]
     if schema not in ("5", "6") or not archive_hash or jobs != expected_jobs or len(symbols) != expected_symbols:
         raise ValueError("training receipt inventory does not reconcile")
     for (symbol, _), work in buckets.items():
         daily[symbol]["peak_ns"] = max(work, daily[symbol]["peak_ns"])
-    return daily, buckets, archive_hash, receipt_hash
+    return daily, buckets, archive_hash, receipt_hash, meta["semantic_sha256"]
 
 
 def collect_training(training, costs, bucket_ns, open_ns, *, include_co_burst):
@@ -114,12 +118,12 @@ def collect_training(training, costs, bucket_ns, open_ns, *, include_co_burst):
     sources = []
     archives = set()
     for day, path in sorted(training.items()):
-        daily, buckets, archive_hash, receipt_hash = load_day(path, costs, bucket_ns, open_ns)
-        if archive_hash in archives:
+        daily, buckets, archive_hash, receipt_hash, semantic = load_day(path, costs, bucket_ns, open_ns)
+        if archive_hash in archives or semantic in archives:
             raise ValueError("training archive was supplied more than once")
-        archives.add(archive_hash)
+        archives.update((archive_hash, semantic))
         sources.append({"date": day.isoformat(), "archive_sha256": archive_hash,
-                        "receipt_sha256": receipt_hash})
+                        "receipt_sha256": receipt_hash, "semantic_sha256": semantic})
         for symbol, values in daily.items():
             feature = features.setdefault(symbol, {"count": 0, "work_ns": 0, "peak_ns": 0})
             feature["count"] += values["count"]
@@ -134,14 +138,14 @@ def collect_training(training, costs, bucket_ns, open_ns, *, include_co_burst):
     return features, demand, sources
 
 
-def fit(training, costs, workers, seed, bucket_ns, open_ns, *, include_co_burst=False):
+def fit(training, costs, workers, seed, bucket_ns, open_ns, *, include_co_burst=False, smoothing=False):
     if not training or not 1 <= workers <= 65535 or seed < 0 or bucket_ns <= 0 or open_ns < 0:
         raise ValueError("invalid training or placement settings")
     if set(costs) != set(TYPES) or any(type(value) is not int or value <= 0 for value in costs.values()):
         raise ValueError("supply positive integer costs for all seven order updates")
 
     features, demand, sources = collect_training(
-        training, costs, bucket_ns, open_ns, include_co_burst=include_co_burst
+        training, costs, bucket_ns, open_ns, include_co_burst=include_co_burst or smoothing
     )
     maps = {
         "hash": {symbol: stable_owner(symbol, seed, workers) for symbol in features},
@@ -166,33 +170,32 @@ def fit(training, costs, workers, seed, bucket_ns, open_ns, *, include_co_burst=
             "objective_discriminated": discriminated,
             "nonempty_symbol_buckets": sum(map(len, demand.values())),
         }
+    if smoothing:
+        owners, objective, discriminated = place_squared_load(demand, workers)
+        maps["squared_load"] = owners
+        artifact["squared_load"] = {
+            "objective_ns_squared": objective,
+            "cpu_objective_ns_squared": placement_objective(demand, maps["cpu"], 0),
+            "objective_discriminated": discriminated,
+            "excess_ns_squared": placement_objective(demand, owners, bucket_ns),
+        }
     return artifact
 
 
 def resolve(artifact, baseline, receipt, target_date):
+    return _resolve_directory(artifact, baseline, lambda: validate_receipt(receipt), target_date)
+
+
+def _resolve_directory(artifact, baseline, read_validated, target_date):
+    """Only for metadata produced by the strict receipt reader in this process."""
     if artifact["schema"] != 1 or artifact["venue"] != VENUE or baseline not in PLACEMENT_METHODS or baseline not in artifact["maps"]:
         raise ValueError("unsupported placement map")
     owners = artifact["maps"][baseline]
-    symbols = set()
-    archive_hash = None
-    expected_symbols = None
-
-    def consume(fields):
-        nonlocal archive_hash, expected_symbols
-        if fields[0] == "archive_sha256":
-            archive_hash = fields[1]
-        elif fields[0] == "totals":
-            expected_symbols = int(fields[2])
-        elif fields[0] == "owner":
-            symbol = fields[3].rstrip(" ")
-            if not symbol or symbol in symbols:
-                raise ValueError("duplicate or empty replay stock")
-            symbols.add(symbol)
-
-    read_receipt(receipt, consume)
-    if not archive_hash or expected_symbols != len(symbols):
-        raise ValueError("target receipt inventory does not reconcile")
-    if archive_hash in {row["archive_sha256"] for row in artifact["training"]}:
+    meta = read_validated()
+    symbols = meta["symbols"].values()
+    archive_hash = meta["archive_sha256"]
+    if any(archive_hash == row["archive_sha256"] or meta["semantic_sha256"] == row.get("semantic_sha256")
+           for row in artifact["training"]):
         raise ValueError("target archive is already in the training set")
     if target_date <= max(date.fromisoformat(row["date"]) for row in artifact["training"]):
         raise ValueError("target date must follow all training dates")
@@ -218,6 +221,7 @@ def main():
     train.add_argument("--bucket-ns", type=int, default=100_000)
     train.add_argument("--open-ns", type=int, required=True)
     train.add_argument("--co-burst", action="store_true", help="include the experimental co-burst map")
+    train.add_argument("--squared-load", action="store_true", help="include the smoothing control")
     train.add_argument("--costs", type=Path, help="JSON mapping of ITCH types to ns, defaults to one")
     target = commands.add_parser("resolve")
     target.add_argument("artifact", type=Path)
@@ -237,7 +241,7 @@ def main():
                 training[day] = Path(path)
             costs = json.loads(args.costs.read_text()) if args.costs else dict.fromkeys(TYPES, 1)
             result = fit(training, costs, args.workers, args.seed, args.bucket_ns, args.open_ns,
-                         include_co_burst=args.co_burst)
+                         include_co_burst=args.co_burst, smoothing=args.squared_load)
         else:
             result = resolve(json.loads(args.artifact.read_text()), args.baseline, args.target, args.target_date)
         json.dump(result, sys.stdout, sort_keys=True, separators=(",", ":"))

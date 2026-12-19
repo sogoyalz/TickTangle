@@ -111,7 +111,7 @@ The [archived November 2024 Nasdaq product page](https://web.archive.org/web/202
 | Listed Dec 8 `.done` sidecar | Returned 404. No provider digest was verified. |
 | New real-feed body received | None. The prior Dec 9 sketch in the blueprint remains a historical check. |
 
-The local prefix reader accepts at most 256 KiB of compressed input and caps inflation at 4 MiB. It checks the session-start record, lengths for the documented message subset, and timestamp bounds. Its receipt distinguishes a range cut from a complete gzip member. An unfinished member cannot provide a whole-file integrity result. An unsupported frame fails the check. The reader does not reconstruct books, infer throughput from the startup prefix, or establish job counts for the session.
+The local prefix reader accepts at most 256 KiB of compressed input and caps inflation at 4 MiB. It checks the session-start record, lengths for all 22 layouts supported by the native decoder, and timestamp bounds. Its receipt distinguishes a range cut from a complete gzip member. An unfinished member cannot provide a whole-file integrity result. An unsupported frame fails the check. The reader does not reconstruct books, infer throughput from the startup prefix, or establish job counts for the session.
 
 ```sh
 python3 -B pilot/inspect_itch_prefix.py /path/to/authorized/prefix.gz
@@ -119,6 +119,29 @@ python3 -B -m unittest discover -s pilot -v
 ```
 
 All 14 tests passed, including six new synthetic checks covering the archive header, timestamp inversions, an intentional range cut in a header or body, invalid frames, byte caps and checksum failure. Once the use terms are confirmed, request only the first 4 KiB. Verify that the GET returns HTTP 206 with a matching range and byte count. Abort any response that ignores the limit. Keep the prefix outside the checkout and expand the byte budget only after the first check reconciles.
+
+### Verifying an authorized local range
+
+This command reads a saved body and a small JSON record. It never makes a request. Check the [acquisition contract](../04_DATASET_GUIDE.md#acquisition-contract-for-development-not-performed-here) first. Verify December 8 before proceeding to December 9. Stop the transfer at the approved byte limit, even if the sender ignores the range. Never store credentials in a record.
+
+Use a private UTF-8 JSON object of at most 16 KiB. Keep its SHA-256 independently as RECORD_PIN. The first request is for exactly 4096 compressed bytes. These are the complete fields.
+
+|Fields|Required values|
+|---|---|
+|schema, scope|Integer 1 and either synthetic or nasdaq_v1. Standalone exports allow only synthetic.|
+|day, file|2025-12-08 and S120825-v50.txt.gz, or 2025-12-09 and S120925-v50.txt.gz|
+|provider, source_id, authorization|Nonempty references to provider, date-specific source and rights record|
+|status, content_length|Integer HTTP status 206 and the exact integer body length|
+|content_range|The observed header value in the form `bytes 0-4095/TOTAL`, with TOTAL replaced by the decimal length of the full object|
+|sha256|Lowercase SHA-256 of the saved compressed bytes|
+
+```sh
+umask 077
+python3 -B pilot/inspect_itch_prefix.py "$BODY" --range-record "$RECORD" \
+    --record-pin "$RECORD_PIN" --day 2025-12-08
+```
+
+Preserve stdout and stderr and the exit code in a fresh private location. Check provider identity, total length and the permitted maximum independently. Keep `first_sha256` from the initial successful check. For a separately authorized expansion use a fresh body, record and pin for the same date, plus `--requested-bytes "$TOTAL_REQUESTED" --first-sha256 "$FIRST_PIN"`. The larger response must start at zero and reproduce the initial 4096 bytes exactly. The limit is 256 KiB compressed and 4 MiB inflated. The program checks framing and header fields available before the cut. It reports complete-frame and inflated-prefix hashes separately. The local read and inspection durations exclude network time and do not predict replay throughput. This is a partial-file check. Neither the provider nor the full archive can be authenticated by these local hashes.
 
 ## Task status
 
@@ -236,3 +259,19 @@ ctest --test-dir build/fuzz --output-on-failure
 
 On macOS, use a Clang installation that ships libFuzzer and supply
 `-DCMAKE_OSX_SYSROOT="$(xcrun --show-sdk-path)"` if the SDK is not detected.
+
+## Rehearse decimal precision without original samples
+
+From the project root, use a new private directory for each invocation.
+
+```sh
+umask 077
+mkdir -p results
+python3 -B pilot/decimal_rehearsal.py results/decimal-example
+```
+
+Each generated calendar includes five depth-ten pairs. The same symbol can change and revert at one instant. A later tied row supplies the barrier. A cross censors a version, then a trading state change and a new baseline precede the next episode. The test compares both ticker orders to an independent sort on exact rational seconds. The independent completion of row i is the maximum over prefix starting positions j of arrival[j] plus (i − j + 1) service costs. Applying that expression to just the matching symbol gives the own-symbol clock.
+
+The strict nanosecond reader must reject the finer fixture without returning a receipt. The diagnostic retains picosecond literals exactly. The two runs share no rounded timestamps. The scoring comparison uses the original ascending ticker priority with the same assumed 300 ns per accepted row.
+
+The single-pair reader hashes the ASCII lines it consumes, including original line endings, and verifies those bytes against the files after inspection. The five-symbol receipts now include an additional `source_sha256` map of the ten inputs. Each pair of passes must agree on those bytes even if a price edit preserves all order and lifetime summaries. Keep the sources unchanged until completion. Hashes establish local consistency only. These generated examples cannot reproduce the original CSV evidence or retroactively satisfy strict v1.

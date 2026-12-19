@@ -76,6 +76,7 @@ def check_symbols(rows, symbols):
     for row in holdouts.values():
         for field, expected in zip(COST_FIELDS, coefficients):
             require(math.isclose(float(row[field]), expected, abs_tol=1e-9), f"incorrect fitted coefficient {field}")
+            require((float(row[field]) > 0) == (expected > 0), "inconsistent coefficient sign")
         predicted = sum(cost * int(row[message]) for cost, message in zip(coefficients, "AFECXU"))
         observed = float(row["active_median_ns"])
         if observed > 0 and min(float(row[field]) for field in COST_FIELDS) > 0:
@@ -85,7 +86,8 @@ def check_symbols(rows, symbols):
             require(row["synthetic_20pct_check"] == ("within" if error <= 0.20 else "outside"),
                     "incorrect threshold result")
         else:
-            require(not row["predicted_ns"] and row["synthetic_20pct_check"] == "unresolved",
+            require(not row["predicted_ns"] and not row["relative_error"]
+                    and row["synthetic_20pct_check"] == "unresolved",
                     "unusable fit must not report a prediction")
 
 

@@ -2,6 +2,7 @@
 
 #include <exception>
 #include <iostream>
+#include <stdexcept>
 
 int main() {
     try {
@@ -13,6 +14,10 @@ int main() {
                   << "backward_reads\t" << result.backward_reads << '\n'
                   << "cross_thread_violations\t" << result.cross_thread_violations << '\n'
                   << "max_cross_thread_bracket_ns\t" << result.max_cross_thread_bracket_ns << '\n';
+        std::cout.flush();
+        if (!std::cout) {
+            throw std::runtime_error("could not write clock probe rows");
+        }
         return (result.backward_reads == 0 && result.cross_thread_violations == 0 &&
                 result.min_positive_step_ns != 0) ? 0 : 1;
     } catch (const std::exception& error) {

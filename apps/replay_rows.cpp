@@ -2,6 +2,7 @@
 
 #include <array>
 #include <charconv>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <locale>
@@ -153,6 +154,17 @@ void write_scores(ReplayHistory& history, const std::vector<ticktangle::Instrume
 
 int main(int argc, char** argv) {
     try {
+        if (argc == 2 && std::string_view(argv[1]) == "--scratch-layout") {
+            // Query the replay binary's ABI without opening an archive. The path
+            // is the last field and may itself contain tabs or newlines.
+            std::cout << sizeof(ReplayJobRow) << '\t' << sizeof(ReplayVersionRow) << '\t'
+                      << sizeof(std::uint64_t) << '\t' << ReplayHistory::block_rows << '\t'
+                      << std::filesystem::temp_directory_path().string() << std::flush;
+            if (!std::cout) {
+                throw std::runtime_error("could not write scratch layout");
+            }
+            return 0;
+        }
         if (argc != 3 && argc != 4) {
             throw std::invalid_argument("usage: replay_rows COST_NS WORKERS [OWNERS_TSV] < archive.gz");
         }

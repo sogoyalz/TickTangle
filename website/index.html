@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>TickTangle · Market replay</title>
+<link rel="icon" href="mark.svg">
+<link rel="stylesheet" href="style.css">
+<script defer src="samples.js"></script>
+<script defer src="engine.js"></script>
+<script defer src="analysis.js"></script>
+<script defer src="calendar.js"></script>
+<script defer src="sensitivity.js"></script>
+<script defer src="timing.js"></script>
+<script defer src="timing-ui.js"></script>
+<script defer src="shifts.js"></script>
+<script defer src="shifts-ui.js"></script>
+<script defer src="calendar-ui.js"></script>
+<script defer src="visibility.js"></script>
+<script defer src="visibility-ui.js"></script>
+<script defer src="rivals.js"></script>
+<script defer src="rivals-ui.js"></script>
+<script defer src="lab-ui.js"></script>
+<script defer src="replay-cost.js"></script>
+<script defer src="warmup.js"></script>
+<script defer src="boundary.js"></script>
+<script defer src="probes.js"></script>
+<script defer src="final-ui.js"></script>
+<script defer src="warsaw-fixture.js"></script>
+<script defer src="warsaw.js"></script>
+<script defer src="warsaw-ui.js"></script>
+<script defer src="evidence-ui.js"></script>
+<script defer src="app.js"></script>
+</head>
+<body>
+<header><div class="wrap head">
+<a class="brand" href="#replay"><img src="mark.svg" alt="" width="34" height="34">TickTangle</a>
+<nav aria-label="Workspace">
+<a href="#replay" data-tab="replay"><i data-icon="chart"></i>Replay</a>
+<a href="#feed" data-tab="feed"><i data-icon="list"></i>Feed inspector</a>
+<a href="#simulation" data-tab="simulation"><i data-icon="pulse"></i>Simulation</a>
+<a href="#interference" data-tab="interference"><i data-icon="queue"></i>Interference</a>
+<a href="#placement" data-tab="placement"><i data-icon="nodes"></i>Placement</a>
+<a href="#native" data-tab="native"><i data-icon="cpu"></i>Native</a>
+<a href="#study" data-tab="study"><i data-icon="study"></i>Study</a>
+<a href="#warsaw" data-tab="warsaw"><i data-icon="nodes"></i>Warsaw</a>
+<a href="#hardware" data-tab="hardware"><i data-icon="cpu"></i>Hardware</a>
+<a href="#portfolio" data-tab="portfolio"><i data-icon="folder"></i>Handoff</a>
+</nav>
+<div class="end"><span class="local"><b></b>Local only</span><button id="help" class="flat" aria-label="Open guide"><i data-icon="help"></i>Guide</button></div>
+</div></header>
+<main class="wrap">
+<div class="titlebar"><div class="row"><h1 id="title">Market replay</h1><span class="tag" id="sourceLabel">Synthetic</span></div>
+<div class="tools row">
+<button id="session" aria-haspopup="dialog"><i data-icon="layers"></i><span id="sessionName">Opening bell</span><i data-icon="down"></i></button>
+<button id="import"><i data-icon="upload"></i>Import<span class="extra"> session</span></button>
+<button id="export" class="square" title="Export session" aria-label="Export session"><i data-icon="download"></i></button>
+</div></div>
+<input type="file" accept=".bin,.itch,.gz,.dat" id="file" hidden>
+<div id="notice" role="alert" hidden></div>
+<section id="transport" class="panel row" aria-label="Playback">
+<div class="row controls">
+<button class="flat square" id="reset" title="Restart" aria-label="Restart"><i data-icon="reset"></i></button>
+<button class="flat square" id="prev" title="Previous message (←)" aria-label="Previous message"><i data-icon="prev"></i></button>
+<button id="play" title="Play (space)" aria-label="Play"><i data-icon="play"></i></button>
+<button class="flat square" id="next" title="Next message (→)" aria-label="Next message"><i data-icon="next"></i></button>
+<label class="choice speed"><select id="speed" aria-label="Playback speed"><option>0.25×</option><option>0.5×</option><option selected>1×</option><option>2×</option><option>5×</option><option>10×</option><option>50×</option></select><i data-icon="down"></i></label>
+</div>
+<div class="timer"><strong id="now"></strong><small id="counter"></small></div>
+<div class="scrub"><canvas id="activity" aria-hidden="true"></canvas><div id="ticks"></div>
+<input id="seek" type="range" min="0" max="100000" step="1" aria-label="Session time"></div>
+</section>
+<div id="replay" class="page">
+<div class="columns">
+<section class="panel chart" id="chartPanel">
+<div class="chartHead">
+<div class="row quote"><label class="choice plain"><select id="instrument" aria-label="Instrument"></select><i data-icon="down"></i></label><strong id="price"></strong><span id="change"></span></div>
+<div class="row modes"><div class="seg" id="interval"><button data-sec="1" aria-pressed="true">1s</button><button data-sec="5">5s</button><button data-sec="15">15s</button><button data-sec="60">1m</button></div>
+<button class="square flat" id="style" aria-label="Show line chart" title="Toggle chart type"><i data-icon="candles"></i></button>
+<button class="square flat" id="expand" aria-label="Expand chart" title="Expand chart"><i data-icon="expand"></i></button></div>
+</div>
+<div id="ohlc"></div>
+<div id="plot"><canvas id="chart" role="img" aria-label="Price and executed volume"></canvas><div id="empty" hidden></div></div>
+</section>
+<section class="panel depth">
+<div class="panelHead"><h2>Order book</h2><div class="row" id="bookViews">
+<button class="flat square" data-view="both" title="Both sides" aria-label="Both sides" aria-pressed="true"><i data-icon="both"></i></button>
+<button class="flat square" data-view="bids" title="Bids only" aria-label="Bids only"><i data-icon="bids"></i></button>
+<button class="flat square" data-view="asks" title="Asks only" aria-label="Asks only"><i data-icon="asks"></i></button></div></div>
+<div class="level labels"><span>Price (USD)</span><span>Size</span><span>Total</span></div>
+<div id="ladder"></div>
+</section>
+</div>
+<section class="panel tape">
+<div class="panelHead"><div class="row subnav"><button class="flat" id="messages" aria-pressed="true">Event stream</button><button class="flat" id="trades" aria-pressed="false">Trades</button></div>
+<div class="row filters"><label class="choice"><i data-icon="filter"></i><select id="filterSymbol" aria-label="Filter events by symbol"></select><i data-icon="down"></i></label><button class="flat" id="inspectAll">View all <i data-icon="right"></i></button></div></div>
+<div id="recent" class="scroll"></div>
+</section></div>
+<div id="feed" class="page" hidden>
+<section class="panel"><div class="panelHead"><h2>Decoded messages <small id="count"></small></h2><div class="row filters">
+<label class="search"><i data-icon="search"></i><input id="query" placeholder="Ordinal or order ID" aria-label="Ordinal or order ID"></label>
+<label class="choice"><select id="feedSymbol" aria-label="Filter messages by symbol"></select><i data-icon="down"></i></label>
+<label class="choice"><select id="kind" aria-label="Message type"></select><i data-icon="down"></i></label></div></div>
+<div class="scroll" id="ledger"></div><div class="pager" id="feedPager"></div></section>
+</div>
+<div id="simulation" hidden class="page">
+<section class="panel simSetup">
+<div><h2>FIFO simulation</h2><p>Full session · All symbols · Fixed service cost per update</p></div>
+<div class="row filters"><label>Workers <span class="choice"><select id="workers"><option>1</option><option selected>2</option><option>4</option><option>8</option></select><i data-icon="down"></i></span></label>
+<label>Cost <span class="choice"><input type="number" id="cost" value="300" min="1" max="1000000" required> ns</span></label><button class="primary" id="run">Run simulation</button></div>
+</section>
+<div id="stats"></div>
+<section class="panel visLink"><div><h2>When is a quote visible?</h2><p>Compare the last update, the first stable price and a quote with size on generated books.</p></div>
+<button id="visOpen">Compare quote rules</button></section>
+<section class="panel comparison">
+<div class="panelHead"><h2>Worker comparison</h2><small id="comparisonCost"></small></div>
+<div id="compare"></div>
+</section>
+<section class="panel sim"><div class="panelHead"><h2>Quote deadlines</h2><div class="row filters">
+<label class="choice"><select id="simSymbol" aria-label="Filter quotes by symbol"></select><i data-icon="down"></i></label>
+<label class="choice"><select id="outcome" aria-label="Outcome"><option value="">All outcomes</option><option value="isolation_recoverable">Recoverable</option><option value="intrinsic">Intrinsic</option><option value="on_time">On time</option><option value="censored">Censored</option></select><i data-icon="down"></i></label>
+</div></div><div class="scroll" id="scores"></div><div class="pager" id="simPager"></div></section>
+</div>
+<div id="visibility" class="page lab" hidden>
+<section class="panel">
+<div class="labHead"><div><h2>One queue, three quote rules</h2><p>Generated examples only · Model time in ns · Your replay stays open</p></div>
+<div class="row filters"><button id="visBack">Simulation</button><button id="visVerify">Verify comparison</button>
+<input hidden type="file" id="visFile" accept=".json"><button class="primary" id="visSave" disabled>Save comparison</button></div></div>
+<div class="ev-options">
+<label>Example<select id="visCase"></select></label>
+<label>Workers<select id="visWorkers"><option>1</option><option selected>2</option><option>4</option><option>8</option></select></label>
+<label>Service per job<select id="visCost"><option value="50">50 ns</option><option value="300">300 ns</option><option value="500">500 ns</option><option value="1000" selected>1,000 ns</option><option value="2000">2,000 ns</option></select></label>
+<button id="visReset">Reset example</button></div>
+<p id="visStatus" role="status"></p>
+</section>
+<div id="visBody"></div>
+</div>
+<div id="interference" class="page lab" hidden>
+<section class="panel labHead">
+<div><h2 id="traceMethod"></h2><p id="traceSettings"></p></div>
+<div class="row filters">
+<label class="choice"><select id="traceSymbol" aria-label="Profile symbol"></select><i data-icon="down"></i></label>
+<label class="choice"><select id="traceType" aria-label="Profile outcome"><option value="isolation_recoverable">Recoverable</option><option value="intrinsic">Intrinsic</option><option value="on_time">On time</option><option value="near">Near deadline</option><option value="all">All eligible</option></select><i data-icon="down"></i></label>
+<label>Band ± <input id="band" type="number" value="0" required min="0" max="1000000"> ns</label>
+<button id="openRivals">FIFO editor</button><button id="backCalendar" hidden>Back to calendar</button><button id="defaultTrace">Simulation</button>
+</div></section>
+<div id="traceTotals" class="labMetrics"></div>
+<div id="traceView"></div>
+</div>
+<div id="rivals" class="page lab" hidden>
+<section class="panel">
+<div class="labHead">
+<label>Scenario <select id="rvCase"><option disabled value="trace">Selected replay quote</option><option disabled value="custom">Edited exercise</option></select></label>
+<div class="row filters"><button id="rvApply" class="primary" hidden>Apply to profiler</button><button id="rvBack">Profiler</button><button id="rvVerify">Verify &amp; load</button>
+<input type="file" id="rvFile" hidden accept=".json"><button id="rvSave">Save comparison</button></div></div>
+<form id="rvEdit">
+<div class="rvInputs">
+<div class="rvJob"><span>#</span><span>Symbol</span><span>Arrival</span><span>Service</span><span></span></div>
+<div id="rvJobs"></div>
+<button type="button" id="rvAdd">+ Add earlier job</button>
+</div>
+<div class="rvSetup"><h2>Set the deadline</h2>
+<p>The final row (T) is the target. Earlier jobs for that symbol stay in every replay. Tied arrivals run in table order.</p>
+<div class="row filters"><label>Deadline <input id="rvDeadline" type="number" required step="1" min="1"></label>
+<label>Time unit <select id="rvUnit"><option>µs</option><option>ns</option></select></label></div>
+<div class="row filters"><button class="primary" type="submit">Run queue</button><button id="rvReset" type="button">Reset example</button></div>
+</div></form>
+<p class="note" id="rvStatus" role="status"></p>
+</section>
+<div id="rvResults"></div>
+<p class="note">Single-worker FIFO simulation · Up to 10 distinct rivals and four million job visits. Saved files contain the input jobs and results. Keep them private.</p>
+</div>
+<div id="placement" class="page lab" hidden>
+<section class="panel fitting">
+<div class="panelHead"><h2>Training setup</h2><div class="row filters"><input type="file" accept=".json" hidden id="savedComparison"><button id="calMulti">Multi-day</button><button id="verifyPlacement" title="Recompute and compare a previously exported file">Verify export</button><button id="example">Try paired bursts</button></div></div>
+<div class="fitGrid">
+<label>Training session<select id="training"></select></label>
+<label>Workers<select id="labWorkers"><option>1</option><option selected>2</option><option>4</option><option>8</option></select></label>
+<label>Service (ns)<input required type="number" min="1" max="1000000" value="300" id="labCost"></label>
+<label>Bucket<select id="bucket"><option value="10000">10 µs</option><option value="100000" selected>100 µs</option><option value="1000000">1 ms</option></select></label>
+<label>Offset<select id="offset"><option value="0">None</option><option value="0.5">Half bucket</option></select></label>
+<button class="primary" id="fit">Freeze &amp; compare</button>
+</div>
+<div id="localTrain" class="row filters" hidden><label>Earlier session<input type="file" id="trainFile"></label><label>Training date<input type="date" id="trainDate"></label><label>Replay date<input type="date" id="testDate"></label></div>
+<p id="fitInfo"></p>
+</section>
+<p role="status" id="fitStatus"></p>
+<div id="placementResults"></div>
+</div>
+<div id="calendar" class="page lab" hidden>
+<section class="panel">
+<div class="labHead">
+<div><h2>Multi-day placement</h2><p id="calScope"></p></div>
+<div class="row filters">
+<button id="calSingle">Single replay</button><button id="calExample">Try five sessions</button>
+<button id="calSpan">Try three periods</button><button id="calTimed">Try p99 bursts</button><button id="calLocal">Choose local files</button><input type="file" accept=".bin,.itch,.gz,.dat" id="calFiles" multiple hidden>
+</div></div>
+<details id="calPlan" open><summary>Session order and frozen settings</summary>
+<fieldset id="calSetup">
+<div class="ev-options">
+<label>Calendar split<select id="calSplit"></select></label>
+<label>Workers<select id="calWorkers"><option>1</option><option selected>2</option><option>4</option><option>8</option></select></label>
+<label>Service per job (ns)<input id="calCost" required type="number" value="300" min="1" max="1000000"></label>
+<button id="calOrder" hidden>Sort by date</button>
+</div>
+<div id="calRows"></div>
+</fieldset>
+<p class="note">Development simulation · 100 µs buckets from market open · Seed 1729. All maps use the training dates only. One invalid date withholds the comparison.</p>
+<p id="calPin" class="note pin"></p></details>
+<div class="actions"><button id="calEdit" hidden>Edit setup</button><button id="calFreeze">Freeze calendar</button><button id="calRun" class="primary">Run all dates</button>
+<button id="calHistory" hidden>Save failed attempts</button><button id="calSave">Save results</button><button id="calVerify">Verify export</button><input id="calReport" type="file" hidden accept=".json"></div>
+</section>
+<p id="calStatus" role="status"></p>
+<div class="panel ev-options" id="calCompare" hidden><label>Candidate<select id="calArm"></select></label><label>Reference<select id="calRef"><option value="hash">Stable hash</option><option value="cpu">CPU</option></select></label></div>
+<section class="panel" hidden id="timingPanel">
+<div class="labHead"><div><h2>Latency by percentile</h2><p>Compare the selected placements and inspect a message at each rank.</p></div>
+<div class="row filters"><button id="timingRun">Compare timings</button><button hidden id="timingSave">Save timings</button>
+<button hidden id="timingCSV">Export CSV</button><button id="timingVerify">Verify timings</button><input id="timingFile" type="file" hidden accept=".json"></div></div>
+<p role="status" id="timingStatus"></p><div id="timingBody"></div>
+</section>
+<section class="panel" hidden id="sweepPanel">
+<div class="labHead"><div><h2>CPU vs stable hash</h2><p id="sweepHint"></p></div>
+<div class="row filters"><button class="primary" id="sweepRun">Run sensitivity checks</button>
+<button id="sweepSave" hidden>Save checks</button><button id="sweepVerify">Verify checks</button>
+<input id="sweepFile" type="file" hidden accept=".json"></div></div>
+<p role="status" id="sweepStatus"></p><div id="sweepResults"></div>
+</section>
+<section class="panel" hidden id="shiftPanel">
+<div class="labHead"><div><h2>Does burst timing matter?</h2><p>Shift training work within five-minute blocks. Compare co-burst with CPU on the same dates.</p></div>
+<div class="row filters"><button id="shiftRun">Run 99 shifts</button><button hidden id="shiftSave">Save shifts</button>
+<button id="shiftVerify">Verify shifts</button><input id="shiftFile" type="file" hidden accept=".json"></div></div>
+<p role="status" id="shiftStatus"></p><div id="shiftBody"></div>
+</section>
+<div id="calResults"></div>
+</div>
+<div id="native" class="page lab evidence" hidden></div>
+<div id="study" class="page lab evidence" hidden></div>
+<div id="warsaw" class="page lab evidence" hidden></div>
+<div id="boundary" class="page lab evidence" hidden></div>
+<div id="hardware" class="page lab evidence" hidden></div>
+<div id="portfolio" class="page lab evidence" hidden></div>
+<footer><span>TickTangle <b>·</b> ITCH 5.0</span><span>Local playback <b>·</b> Modeled timings</span></footer>
+</main>
+<dialog id="modal"><div class="panelHead"><h2 id="modalTitle"></h2><button class="flat square" aria-label="Close" id="close"><i data-icon="close"></i></button></div><div id="content"></div></dialog>
+<noscript>This workspace needs JavaScript enabled to process sessions locally.</noscript>
+</body>
+</html>

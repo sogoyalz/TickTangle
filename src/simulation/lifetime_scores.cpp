@@ -1,6 +1,8 @@
 #include "ticktangle/lifetime_scores.hpp"
 
 #include <algorithm>
+#include <unordered_map>
+#include <string_view>
 #include <stdexcept>
 
 namespace ticktangle {
@@ -39,6 +41,8 @@ LifetimeScores score_lifetimes(
     if (timings.size() != archive.jobs.size() || isolated.size() != timings.size()) {
         throw std::invalid_argument("queue timings do not cover the archive jobs");
     }
+    std::unordered_map<std::uint16_t, std::size_t> owners;
+    std::unordered_map<std::size_t, std::uint64_t> shared_ready, own_ready;
     for (std::size_t index = 0; index < timings.size(); ++index) {
         const auto& timing = timings[index];
         const auto& job = archive.jobs[index];
@@ -47,6 +51,16 @@ LifetimeScores score_lifetimes(
             (index > 0 && job.ordinal <= archive.jobs[index - 1].ordinal)) {
             throw std::invalid_argument("queue timing does not match archive job order");
         }
+        if (!job.ordinal || !job.stock_locate ||
+            std::string_view("AFECXDU").find(job.message_type) == std::string_view::npos ||
+            (index && job.arrival_ns < archive.jobs[index - 1].arrival_ns) ||
+            owners.emplace(job.stock_locate, timing.worker).first->second != timing.worker ||
+            timing.start_ns != std::max(job.arrival_ns, shared_ready[timing.worker]) ||
+            own.start_ns != std::max(job.arrival_ns, own_ready[job.stock_locate])) {
+            throw std::invalid_argument("invalid FIFO recurrence or ownership");
+        }
+        shared_ready[timing.worker] = timing.finish_ns;
+        own_ready[job.stock_locate] = own.finish_ns;
         if (own.worker != job.stock_locate || own.finish_ns > timing.finish_ns ||
             own.finish_ns - own.start_ns != timing.finish_ns - timing.start_ns) {
             throw std::invalid_argument("isolated timing disagrees with the paired replay");

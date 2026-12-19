@@ -1,0 +1,118 @@
+// Run with Node.js after building replay_rows and order_book_trace.
+'use strict';
+const assert=require('node:assert/strict');
+const {execFileSync}=require('node:child_process');
+const {join}=require('node:path');
+const {gzipSync}=require('node:zlib');
+global.window=global;
+require('./samples.js');
+require('./engine.js');
+const build=process.argv[2]||'build/release';
+function native(name,args,input) {
+  return execFileSync(join(build,name),args,{input,encoding:'ascii',maxBuffer:32*1024*1024}).trimEnd().split('\n');
+}
+function testDepth(data) {
+  const lines=native('order_book_trace',['--prefix'],data.raw);
+  assert.equal(lines.pop(),'end '+data.events.length+' '+data.jobs.length+' '+data.symbols.length);
+  const cursor=TT.cursor(data);
+  assert.equal(lines.length,data.jobs.length);
+  const compare=(event,n)=>{
+    cursor.seek(event.i);
+    const {bids,asks}=cursor.depth(event.symbol);
+    const live=cursor.orders(event.symbol).sort((a,b)=>BigInt(a.id)<BigInt(b.id)?-1:1);
+    let row=[event.i,event.loc,event.type,event.t,event.symbol.padEnd(8),'ok'].join(' ');
+    for (const o of live) row+=' '+[o.id,o.side,o.price,o.qty].join(':');
+    for(const levels of [bids,asks]){
+      row+=' |';
+      for(const l of levels) row+=' '+l.join(':');
+    }
+    assert.equal(row,lines[n]);
+  };
+  data.jobs.forEach(compare);
+  for(let i=data.jobs.length-1;i>=0;i--) compare(data.jobs[i],i);
+  cursor.seek(0);
+  for (const symbol of data.symbols) assert.deepEqual(cursor.depth(symbol),{bids:[],asks:[]});
+}
+function testClocks(data,workers,cost) {
+  const result=TT.simulate(data,workers,cost);
+  const lines=native('replay_rows',[String(cost),String(workers)],gzipSync(data.raw));
+  const rows=key=>lines.filter(row=>row.startsWith(key+'\t')).map(row=>row.split('\t').slice(1).join(' '));
+  const ahead=[],removed=[];
+  for(const entry of rows('busy')) {
+    const ordinal=Number(entry.split(' ')[0]);
+    const score=result.scores.find(s=>s.event.i===ordinal);
+    const period=TT.busyPeriod(data,result,score);
+    assert.equal(entry,[ordinal,score.worker,period.begin,score.event.t,score.start,score.finish,score.own].join(' '));
+    for(const a of period.ahead)
+      ahead.push([ordinal,a.e.i,a.e.loc,a.job.start,a.job.finish,a.role,a.remaining].join(' '));
+    for(const loc of period.rivals.keys()){
+      const r=period.without(loc);
+      removed.push([ordinal,loc,r.finish,r.advance,Number(r.rescued)].join(' '));
+    }
+  }
+  assert.deepEqual(ahead,rows('ahead'));
+  assert.deepEqual(removed.sort(),rows('remove').sort());
+  const jobs=data.jobs.map(e=>{
+    const r=result.timing.get(e.i);
+    return [e.i,e.loc,e.type,r.worker,e.t,r.start,r.finish,r.ownStart,r.own].join(' ');
+  });
+  const versions=result.scores.map(s=>[s.event.loc,s.event.i,s.event.t,s.bid,s.ask,s.next?.i??'-',s.next?.t??'-',s.reason||'-'].join(' '));
+  const scores=result.scores.filter(s=>s.next).map(s=>[s.event.loc,s.event.i,s.next.i,s.next.t-s.event.t,s.finish,Number(s.outcome!=='on_time'),s.own,s.delay,s.outcome].join(' '));
+  for(const [key,actual] of [['job',jobs],['version',versions.sort()],['score',scores.sort()]]){
+    const expected=rows(key);
+    if(key!=='job') expected.sort();
+    assert.equal(actual.length,expected.length,key);
+    actual.forEach((row,i)=>assert.equal(row,expected[i]));
+  }
+}
+for(const sample of TICK_SAMPLES) {
+  const raw=Buffer.from(sample.data,'base64');
+  const data=TT.decode(raw);
+  testDepth(data);
+  for(const [workers,cost] of [[1,300],[2,300],[4,300],[8,300],[2,50],[2,1000]]) testClocks(data,workers,cost);
+  assert.throws(()=>TT.decode(raw.subarray(0,-1)),/Incomplete/);
+  assert.throws(()=>TT.decode(raw.subarray(0,-14)),/market close/);
+  const bad=Buffer.from(raw);
+  bad[data.jobs[0].offset+26]=0;
+  assert.throws(()=>TT.decode(bad),/Invalid or duplicate add/);
+  console.log(sample.name,data.jobs.length,'book mutations forward and backward,',data.versions.length,'versions across six settings passed');
+}
+
+// Existing independently authored histories also include halts, auction
+// boundaries, tied timestamps and randomly interleaved reductions.
+const histories=execFileSync('python3',['-B','-c',[
+  'import sys, base64, json',
+  'sys.path.insert(0, "tests/integration")',
+  'from check_archive_oracle import history, invalid_cases',
+  'for seed in range(100):',
+  '    s,t = history(seed)',
+  '    def encode(b): return base64.b64encode(b).decode()',
+  '    print(json.dumps([encode(b"".join(s.frames)),[encode(x[1]) for x in invalid_cases(s,t)]]))'
+].join('\n')],{encoding:'utf8',maxBuffer:4*1024*1024}).trim().split('\n');
+assert.equal(histories.length,100);
+for(const history of histories) {
+  const [base64,edits]=JSON.parse(history);
+  const raw=Buffer.from(base64,'base64');
+  const data=TT.decode(raw);
+  testDepth(data);
+  testClocks(data,2,7);
+  const cut=data.events.at(-2).offset;
+  for(const edit of edits) {
+    const corrupted=Buffer.concat([raw.subarray(0,cut),Buffer.from(edit,'base64'),raw.subarray(cut)]);
+    assert.throws(()=>TT.decode(corrupted),/Message 157 ·/);
+  }
+}
+console.log('100 generated histories and 1,000 invalid edits passed');
+
+// The largest supported session exercises both limits simultaneously.
+const limitSession=require('./limit_fixture.cjs');
+const full=TT.decode(limitSession());
+assert.equal(full.events.length,50000);
+assert.equal(full.symbols.length,1024);
+assert.equal(full.jobs.length,47948);
+testDepth(full);
+testClocks(full,2,300);
+assert.throws(()=>TT.decode(limitSession(1024,50001)),/50,000 messages/);
+assert.throws(()=>TT.decode(limitSession(1025,5000)),/1,024 instruments/);
+assert.throws(()=>TT.decode(Buffer.alloc(TT.maxBytes+1)),/3 MiB/);
+console.log('50,000 frames and 1,024 symbols matched native replay, excess inputs rejected');

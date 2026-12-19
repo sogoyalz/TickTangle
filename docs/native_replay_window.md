@@ -115,3 +115,15 @@ ctest --preset dev -R 'replay.paced_dispatch|orderbook.archive_quote_lifetimes'
 
 The [native development gate](native_development_gate.md) records the
 sanitizer runs, warmed synthetic pairs, and the market hardware decision.
+
+## Compare physical warm-up lengths
+
+The optional `--prefix` mode in `native_probe_matrix` runs both histories on actual threads. It is separate from the original capacity matrix. Use the [generated runner](../tools/WORKSPACE.md#compare-worker-history) to generate and check these trials. It takes no archive argument.
+
+The measurement interval starts at 8 ms and ends just before 24 ms. Both histories reconstruct book state from the beginning of the same synthetic session. The 2 ms history dispatches 672 earlier jobs. The 4 ms history dispatches 1,344. Both then dispatch the same 5,376 jobs at 1×. Each placement has two workers. Each worker uses a ring with 8,192 slots. Each trial uses full timestamp collection and book updates. Before any worker trial the native program checks both serial boundary states and both serial terminal states against a common reference. It compares all live orders and levels. After each run it checks the observed terminal books against the reference. The trial boundary state on the worker is inferred from the timing records. There is no pause or book snapshot at that instant.
+
+The model independently carries the FIFO clocks from the full prefix and from each warm-up start at 300 ns per job. The native runner rejects model disagreement. The Python verifier recomputes both clocks from the wire. The measured test asks whether **all** prior jobs finished by the intended measurement start. It counts overdue work even if the dispatch thread has yet to attempt it. This count includes service in progress and producer delay. It cannot be interpreted as the number of entries physically waiting inside an SPSC ring.
+
+For boundary B, worker finishes F and measured clock band e, count finishes strictly greater than B + e, B and B − e. These give minimum, observed and maximum counts under the indicated perturbation. A finish equal to B is complete. Clearance is B minus the last earlier job's finish. Positive means spare time. Negative means work carried over. The band uses the larger of the observed minimum clock step and p99 consecutive-read interval. It is a sensitivity check and cannot bound scheduler or instrumentation effects.
+
+A clear pair requires both workers to have zero maximum unfinished jobs at both lengths. A trial is busy if any worker has a positive minimum. Otherwise a nonzero maximum leaves it near the boundary. A failed trial withholds its worker results. Pair zero runs both histories and both placements for startup and is outside the ten scored pairs. In each placement five pairs start short and five start long. Placement order alternates. This test does not certify that a different history would also clear. If a measured boundary is sensitive to history, investigate a longer prefix or an idle point before drawing any inference. Retain every original attempt.

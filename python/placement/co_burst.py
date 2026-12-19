@@ -12,6 +12,15 @@ def place_co_burst(demand, workers, bucket_ns):
 
     Demand maps each symbol to its nonempty (training date, bucket) work.
     """
+    return _greedy(demand, workers, bucket_ns)
+
+
+def place_squared_load(demand, workers):
+    """Minimize the sum of squared worker loads, even below bucket capacity."""
+    return _greedy(demand, workers, 0)
+
+
+def _greedy(demand, workers, bucket_ns):
     loads = [Counter() for _ in range(workers)]
     assigned_work = [0] * workers
     assigned_symbols = [0] * workers

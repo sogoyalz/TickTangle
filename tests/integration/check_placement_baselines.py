@@ -16,7 +16,7 @@ from replay_fixture import fixture, frame
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python" / "placement"))
 from baselines import METHODS, TYPES, fit, pack, random_owners, resolve, stable_owner
-from co_burst import place_co_burst, placement_objective
+from co_burst import place_co_burst, place_squared_load, placement_objective
 
 
 RUNNER = ROOT / "python" / "analysis" / "replay_receipt.py"
@@ -82,6 +82,9 @@ def check_co_burst_objective():
     shifted = {"X": {0: 8}, "Y": {1: 8}, "Z": {0: 8}}
     assert place_co_burst(shifted, 2, 10) == ({"X": 0, "Y": 1, "Z": 1}, 0, True)
     assert place_co_burst({"X": {0: 2}, "Y": {0: 2}}, 2, 10)[1:] == (0, False)
+    # No overload at h=100. Smoothing still avoids X and Z sharing a bucket.
+    assert place_co_burst(shifted, 2, 100) == ({"X": 0, "Y": 1, "Z": 0}, 0, False)
+    assert place_squared_load(shifted, 2) == ({"X": 0, "Y": 1, "Z": 1}, 192, True)
     for assignments in product(range(2), repeat=len(demand)):
         assigned = dict(zip(demand, assignments))
         assert placement_objective(demand, assigned, 10) == brute_objective(demand, assigned, 2, 10)
@@ -95,6 +98,9 @@ def check_co_burst_objective():
         workers = rng.randrange(1, 5)
         bucket_ns = rng.randrange(5, 16)
         owners, objective, _ = place_co_burst(generated, workers, bucket_ns)
+        smooth, squared, _ = place_squared_load(generated, workers)
+        assert smooth == brute_greedy(generated, workers, 0)
+        assert squared == brute_objective(generated, smooth, workers, 0)
         assert owners == brute_greedy(generated, workers, bucket_ns)
         assert objective == brute_objective(generated, owners, workers, bucket_ns)
         assert place_co_burst(dict(reversed(list(generated.items()))), workers, bucket_ns)[0] == owners
@@ -105,7 +111,7 @@ def co_burst_training_fixture(close_time, aligned_time=2):
     records = [frame(b"S", 0, 0, b"O")]
     records.extend(frame(b"R", locate, 0, symbol + bytes(20)) for locate, symbol in symbols.items())
     records.append(frame(b"S", 0, 1, b"Q"))
-    for locate, timestamp in ((1, aligned_time), (3, aligned_time), (2, 12)):
+    for locate, timestamp in ((1, aligned_time), (3, aligned_time), (2, 12 + close_time - 20)):
         for order in range(1, 9):
             fields = struct.pack(">QcI8sI", locate * 100 + order, b"B", 10, symbols[locate], 100)
             records.append(frame(b"A", locate, timestamp, fields))

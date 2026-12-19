@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -153,6 +154,30 @@ void check_live_burst_drain() {
     }
 }
 
+void check_rejected_start() {
+    using Clock = std::chrono::steady_clock;
+    const auto window = make_window(); // First ordinal is 2, selected in both modes.
+    for (std::size_t stride : {1, 2}) {
+        ReplayProfile profile;
+        const auto before = Clock::now();
+        const auto result = run_paced_replay(window, 4, 0, {stride, true, false}, &profile);
+        const auto wall = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - before);
+        require(!result.valid() && result.failure &&
+                    result.failure->reason == PacedReplayFailureReason::timestamp_capacity &&
+                    result.failure->job_index == 0 && result.published_jobs == 0 &&
+                    result.attempted_jobs == 0 && result.attempts.empty(),
+                "first rejected probe appeared to run");
+        auto remaining = static_cast<std::uint64_t>(wall.count());
+        for (auto ns : {profile.setup_ns, profile.lead_ns, profile.run_and_join_ns,
+                        profile.collect_ns, profile.audit_ns}) {
+            require(ns <= remaining, "early rejection wrapped a phase or exceeded wall time");
+            remaining -= ns;
+        }
+        require(result.elapsed_ns <= profile.run_and_join_ns,
+                "worker drain exceeded join on early rejection");
+    }
+}
+
 void check_timing_capacity() {
     const auto window = make_window();
     for (const std::size_t capacity : {0, 3}) {
@@ -191,12 +216,170 @@ void check_worker_failure() {
     throw std::logic_error("worker diagnostic lost the original exception");
 }
 
+void check_probe_modes() {
+    const auto source = make_window();
+    for (bool paced : {false, true}) {
+        for (bool empty : {false, true}) {
+            for (std::size_t stride : {0, 1, 2, 100}) {
+                const auto result = run_paced_replay(source, 8, 4, {stride, paced, empty});
+                require(result.valid() && result.completed_jobs == 4, "loss in probe mode");
+                require(result.final_books.at(1).orders().contains(2) == !empty,
+                        "consumer state disagrees with mode");
+                require(result.attempts.size() == (stride == 1 ? 4 : stride == 2 ? 2 : 0),
+                        "wrong sample size");
+                if (stride == 2) {
+                    require(result.sampled_indexes == std::vector<std::size_t>{0, 2},
+                            "sample depends on input index instead of source ordinal");
+                }
+                for (const auto& stamp : result.attempts) {
+                    require(stamp.worker_finish_ns && (paced || !stamp.due_ns), "bad probe timing");
+                }
+            }
+        }
+    }
+    const auto partial = run_paced_replay(source, 8, 1, {2, false, false});
+    require(!partial.valid() && partial.failure->reason == PacedReplayFailureReason::timestamp_capacity &&
+            partial.published_jobs == 2 && partial.attempts.size() == 1, "sample budget ignored");
+    const auto off = run_paced_replay(source, 8, 0, {0, false, false});
+    require(off.valid() && off.attempts.empty(), "disabled probes allocated rows");
+}
+
+void check_interleaved_probes() {
+    InitializedReplayWindow w;
+    w.backlog_at_measurement.resize(4); // Include an idle worker.
+    w.first_measured_job = 0;
+    for (std::uint16_t loc = 1; loc <= 3; ++loc) w.initial_books.try_emplace(loc, loc);
+    for (std::size_t i = 0; i < 600; ++i) {
+        const auto worker = (i % 7) % 3;
+        w.jobs.push_back(add(3 * i + 1, i / 4, worker, static_cast<std::uint16_t>(worker + 1), i + 1));
+    }
+    for (const auto stride : {1u, 4u, 13u}) {
+        std::vector<std::size_t> selected;
+        for (std::size_t i = 0; i < w.jobs.size(); ++i) {
+            if (w.jobs[i].ordinal % stride == 0) selected.push_back(i);
+        }
+        for (auto budget : {std::size_t{0}, selected.size() / 2, selected.size()}) {
+            const auto run = run_paced_replay(w, 1024, budget, {stride, true, false});
+            const bool complete = budget == selected.size();
+            const auto published = complete ? w.jobs.size() : selected[budget];
+            require(run.valid() == complete && run.attempts.size() == budget &&
+                    run.completed_jobs == published && run.published_jobs == published,
+                    "mixed-worker sampled prefix disagrees with timestamp budget");
+            if (!complete) {
+                require(run.failure && run.failure->reason == PacedReplayFailureReason::timestamp_capacity &&
+                        run.failure->job_index == published, "wrong sampled cutoff");
+            }
+            std::array<std::uint64_t, 4> last{};
+            for (std::size_t slot = 0; slot < budget; ++slot) {
+                const auto index = selected[slot];
+                const auto& job = w.jobs[index];
+                const auto& row = run.attempts[slot];
+                require((stride == 1 || run.sampled_indexes.at(slot) == index) &&
+                        row.due_ns == job.due_offset_ns && row.worker_start_ns && row.worker_finish_ns &&
+                        *row.worker_start_ns >= std::max(row.before_publish_ns, last[job.worker]) &&
+                        *row.worker_finish_ns >= *row.worker_start_ns && *row.worker_finish_ns <= run.elapsed_ns,
+                        "lost or misrouted worker timestamps");
+                last[job.worker] = *row.worker_finish_ns;
+            }
+        }
+    }
+    // A duplicate add fails on worker 1. Only a sampled failure
+    // must have a start without a finish. Preserve earlier samples.
+    w.jobs[8].delta = w.jobs[1].delta; // ordinal 25, unsampled for stride 4
+    for (const auto stride : {4u, 5u}) {
+        const auto failed = run_paced_replay(w, 1024, 600, {stride, false, false});
+        require(failed.failure && failed.failure->reason == PacedReplayFailureReason::worker_error &&
+                failed.failure->job_index == 8, "failed job lost during probe collection");
+        for (std::size_t k = 0; k < failed.sampled_indexes.size(); ++k) {
+            const auto index = failed.sampled_indexes[k];
+            const auto& stamp = failed.attempts[k];
+            if (w.jobs[index].worker == 1) {
+                require(stamp.worker_start_ns.has_value() == (index <= 8) &&
+                        stamp.worker_finish_ns.has_value() == (index < 8),
+                        "sampled worker failure fabricated or erased a completion");
+            }
+        }
+    }
+}
+
+void check_probe_blocks() {
+    using detail::ProbeBlock;
+    using detail::ProbePlan;
+    require(ProbeBlock::count(0) == 0 && ProbeBlock::count(64) == 1 && ProbeBlock::count(65) == 2,
+            "incorrect block rounding");
+    const std::array blocks{ProbeBlock{0, ~std::uint64_t{0}}, ProbeBlock{64, 0},
+                            ProbeBlock{64, ProbeBlock::bit(128) | ProbeBlock::bit(191)}};
+    const ProbePlan plan{{16, true, false}, blocks};
+    for (std::size_t i = 0; i < 192; ++i) {
+        const auto expected = i < 64 ? i : i == 128 ? 64 : i == 191 ? 65 : ProbePlan::skip;
+        require(plan.slot(i) == expected && plan.selected(i) == (expected != ProbePlan::skip),
+                "rank mismatch on dense, empty or final block");
+    }
+    auto window = make_window();
+    window.jobs.clear();
+    for (std::size_t i = 0; i < 193; ++i) {
+        window.jobs.push_back(add(2*i+2, 0, i%2, static_cast<std::uint16_t>(1+i%2), i+100));
+    }
+    for (const std::size_t budget : {0, 63, 64, 65, 127, 192, 193}) {
+        ReplayProfile profile;
+        const auto r = run_paced_replay(window, 256, budget, {2, false, true}, &profile);
+        require(r.valid() == (budget == 193) && r.expected_probes == 193 &&
+                r.attempted_jobs == budget && r.completed_jobs == budget &&
+                r.sampled_indexes.size() == budget && r.attempts.size() == budget &&
+                profile.lookup_bytes == sizeof(ProbeBlock)*4 &&
+                profile.worker_probe_bytes == budget*2*sizeof(std::uint64_t),
+                "sampled budget mismatch across a block boundary");
+    }
+}
+
 void check_timing_audit() {
     const std::array jobs{add(1, 0, 0, 1, 1), add(2, 10, 0, 1, 2)};
     const std::array<NativeDispatchTiming, 2> complete{{{0, 1, 2, 3, 4}, {10, 11, 12, 13, 14}}};
     require(!detail::audit_dispatch_timings(jobs, complete, 2), "complete timing rows failed audit");
 
+    const detail::ProbePlan missing_plan{{2, true, false}, {}};
+    require(detail::audit_dispatch_timings(jobs, {}, 2, 1, missing_plan).has_value(), "missing sample slots");
+    SpscRing ring(2);
+    const auto invalid = detail::dispatch_schedule(jobs, {}, [](auto) { return true; },
+        [] { return 0; }, [&](auto) -> SpscRing& { return ring; }, missing_plan);
+    require(invalid.failure && invalid.failure->reason == PacedReplayFailureReason::timestamp_capacity &&
+            !invalid.published_jobs && !invalid.attempted_jobs, "incomplete plan attempted dispatch");
+    const std::array skipped{detail::ProbeBlock{}};
+    const detail::ProbePlan dropped_probe{{2, true, false}, skipped};
+    require(detail::audit_dispatch_timings(jobs, {}, 2, 1, dropped_probe).has_value(), "missing scheduled sample");
+    const auto invalid_stamp = [&](auto rows, std::size_t published) {
+        const auto error = detail::audit_dispatch_timings(jobs, rows, published);
+        require(error && error->reason == PacedReplayFailureReason::invalid_timestamp,
+                "impossible producer history accepted");
+    };
+    invalid_stamp(complete, 1); // A failed push cannot have a consumer finish.
+    invalid_stamp(complete, 3); // Only two jobs exist.
+    auto wrong = complete;
+    wrong[1].due_ns = 9;
+    invalid_stamp(wrong, 2);
+    wrong = complete;
+    wrong[1].attempt_ns = 9;
+    invalid_stamp(wrong, 2);
+    wrong = complete;
+    wrong[1].before_publish_ns = 10;
+    invalid_stamp(wrong, 2);
+    wrong = complete;
+    wrong[0].before_publish_ns = 12;
+    wrong[0].worker_start_ns = 12;
+    wrong[0].worker_finish_ns = 13;
+    invalid_stamp(wrong, 2);
     auto timings = complete;
+    timings[0].worker_finish_ns = 14;
+    require(detail::audit_dispatch_timings(jobs, timings, 2).has_value(), "overlap accepted");
+    auto concurrent = jobs;
+    concurrent[1].worker = 1;
+    require(!detail::audit_dispatch_timings(concurrent, timings, 2, 2), "parallel work rejected");
+    require(detail::audit_dispatch_timings(concurrent, timings, 2, 1).has_value(), "invalid owner");
+    concurrent[1].ordinal = 1;
+    require(detail::audit_dispatch_timings(concurrent, timings, 2, 2).has_value(), "duplicate ordinal");
+    timings[0].worker_finish_ns = 13;
+    require(!detail::audit_dispatch_timings(jobs, timings, 2), "adjacent work rejected");
+    timings = complete;
     timings[1].worker_finish_ns.reset();
     const auto missing = detail::audit_dispatch_timings(jobs, timings, 2);
     require(missing && missing->reason == PacedReplayFailureReason::missing_completion && missing->job_index == 1,
@@ -238,8 +421,20 @@ int main() {
         check_live_pacing();
         check_live_burst_drain();
         check_timing_capacity();
+        check_rejected_start();
         check_worker_failure();
+        check_probe_blocks();
         check_timing_audit();
+        check_probe_modes();
+        check_interleaved_probes();
+        check_rejected([](auto& w) { w.jobs.clear(); }, "empty replay accepted");
+        check_rejected([](auto& w) { w.backlog_at_measurement.clear(); }, "no workers accepted");
+        check_rejected([](auto& w) { w.first_measured_job = w.jobs.size(); }, "empty measurement accepted");
+        check_rejected([](auto& w) { w.jobs[0].due_offset_ns = 1; }, "shifted origin accepted");
+        check_rejected([](auto& w) { w.jobs[0].worker = 2; }, "out-of-range worker accepted");
+        check_rejected([](auto& w) { w.initial_books.erase(2); }, "missing initial book accepted");
+        check_rejected([](auto& w) { w.jobs.back().due_offset_ns = std::numeric_limits<std::int64_t>::max(); },
+                       "clock origin plus offset overflow accepted");
         check_rejected([](auto& window) { window.jobs[1].worker = 1; }, "split book ownership accepted");
         check_rejected([](auto& window) { window.jobs[1].due_offset_ns = 1; }, "inverted due time accepted");
         check_rejected([](auto& window) { window.jobs[1].ordinal = 2; }, "invalid source order accepted");

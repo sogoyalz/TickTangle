@@ -5,7 +5,8 @@ from collections import Counter
 from datetime import date
 from pathlib import Path
 
-from baselines import TYPES, VENUE, pack, read_receipt, resolve, stable_owner
+from baselines import TYPES, VENUE, pack, _resolve_directory, stable_owner
+from receipt import validate_receipt
 from lock_maps import digest, write_lock
 
 DEVELOPMENT_DATES = tuple(date(2025, 12, day) for day in range(8, 13))
@@ -19,63 +20,37 @@ WORKER_COUNTS = (1, 2, 4)
 TARGETS = ("AAPL", "MSFT", "NVDA", "TSLA", "AMZN", "INTC", "CSCO", "QQQ", "SPY", "IBM")
 
 
-def read_job_counts(path):
+def read_job_counts(path, *, identity=False):
     """Check a receipt and count supported jobs without allocating a bucket table."""
-    metadata = {}
-    symbols = {}
-    counts = Counter()
-    job_types = Counter()
-    message_types = {}
-    last_ordinal = 0
+    meta = validate_receipt(path)
+    counts = _development_counts(meta)
+    fields = (counts, meta["archive_sha256"], meta["receipt_sha256"])
+    return fields + (meta["semantic_sha256"],) if identity else fields
 
-    def consume(fields):
-        nonlocal last_ordinal
-        kind, *values = fields
-        if kind in {"ticktangle_replay_receipt", "archive_sha256", "config", "totals"}:
-            if kind in metadata:
-                raise ValueError(f"duplicate receipt {kind} row")
-            metadata[kind] = values
-        elif kind == "owner":
-            locate, _, padded = values
-            symbol = padded.rstrip(" ")
-            if locate in symbols or symbol in counts or not symbol or len(padded) != 8:
-                raise ValueError("duplicate or invalid receipt directory entry")
-            symbols[locate] = symbol
-            counts[symbol] = 0
-        elif kind == "message":
-            message, count = values
-            if message in message_types:
-                raise ValueError("duplicate receipt message count")
-            message_types[message] = int(count)
-        elif kind == "job":
-            ordinal, locate, message = values[:3]
-            ordinal = int(ordinal)
-            if ordinal <= last_ordinal or message not in TYPES or len(message) != 1:
-                raise ValueError("invalid receipt job identity or source order")
-            last_ordinal = ordinal
-            counts[symbols[locate]] += 1
-            job_types[message] += 1
 
-    receipt_sha256 = read_receipt(path, consume)
-    if metadata["ticktangle_replay_receipt"] not in (["5"], ["6"]):
-        raise ValueError("expected replay receipt schema 5 or 6")
-    cost, workers, _, clock, ties, scope = metadata["config"]
-    if (cost, workers, clock, ties, scope) != (str(COST_NS), "2", "exchange_ns_reject_inversions",
-                                              "ordinal_ties", "full_session"):
+def _development_counts(meta):
+    # The reader reconciles message types, full-session clocks, ordinals and directory identities.
+    if (meta["cost_ns"], meta["workers"]) != (COST_NS, 2):
         raise ValueError("receipt settings differ from the frozen development configuration")
-
-    archive_sha256, = metadata["archive_sha256"]
-    if len(archive_sha256) != 64 or any(char not in "0123456789abcdef" for char in archive_sha256):
-        raise ValueError("invalid input archive SHA-256")
-    messages, instruments, jobs = map(int, metadata["totals"][:3])
-    if (len(symbols) != instruments or sum(counts.values()) != jobs or jobs == 0 or
-            sum(message_types.values()) != messages or last_ordinal > messages or
-            any(job_types[message] != message_types.get(message, 0) for message in TYPES)):
+    if not meta["jobs"]:
         raise ValueError("receipt directory, message counts, or jobs do not reconcile")
-    return counts, archive_sha256, receipt_sha256
+    return meta["job_counts"]
 
 
 def fit_market_baselines(receipts):
+    if set(receipts) != set(DEVELOPMENT_DATES):
+        raise ValueError("supply exactly the five frozen December 8–12, 2025 development dates")
+    validated = {}
+    for day in DEVELOPMENT_DATES:
+        try:
+            validated[day] = validate_receipt(receipts[day])
+        except (OSError, ValueError, KeyError) as error:
+            raise ValueError(f"{day}: {error}") from error
+    return _fit_development(validated)
+
+
+def _fit_development(receipts):
+    """Fit only from strict reader results held in this process."""
     if set(receipts) != set(DEVELOPMENT_DATES):
         raise ValueError("supply exactly the five frozen December 8–12, 2025 development dates")
 
@@ -84,15 +59,18 @@ def fit_market_baselines(receipts):
     archives = set()
     for day in DEVELOPMENT_DATES:
         try:
-            daily, archive_sha256, receipt_sha256 = read_job_counts(receipts[day])
-            if archive_sha256 in archives:
+            meta = receipts[day]
+            daily = _development_counts(meta)
+            archive_sha256, receipt_sha256 = meta["archive_sha256"], meta["receipt_sha256"]
+            semantic = meta["semantic_sha256"]
+            if archive_sha256 in archives or semantic in archives:
                 raise ValueError("duplicate development archive")
         except (OSError, ValueError, KeyError) as error:
             raise ValueError(f"{day}: {error}") from error
-        archives.add(archive_sha256)
+        archives.update((archive_sha256, semantic))
         counts.update(daily)
         training.append({"date": day.isoformat(), "archive_sha256": archive_sha256,
-                         "receipt_sha256": receipt_sha256})
+                         "receipt_sha256": receipt_sha256, "semantic_sha256": semantic})
 
     features = {symbol: {"count": count, "work_ns": count * COST_NS} for symbol, count in counts.items()}
     top_100 = sorted(features, key=lambda symbol: (-features[symbol]["work_ns"], symbol))[:100]
@@ -118,6 +96,12 @@ def fit_market_baselines(receipts):
 
 def resolve_market_lock(lock, expected_sha256, method, workers, receipt, evaluation_date):
     """Resolve a Phase 7 assignment against an independently recorded lock digest."""
+    return _resolve_phase7(lock, expected_sha256, method, workers,
+                           lambda: validate_receipt(receipt), evaluation_date)
+
+
+def _resolve_phase7(lock, expected_sha256, method, workers, read_validated, evaluation_date):
+    """Validate the lock before calling the strict reader or reusing a day-local result."""
     body = {key: value for key, value in lock.items() if key != "lock_sha256"}
     if (lock["schema"] != 1 or lock["protocol_sha256"] != PROTOCOL_SHA256 or
             lock["lock_sha256"] != expected_sha256 or digest(body) != expected_sha256):
@@ -138,7 +122,7 @@ def resolve_market_lock(lock, expected_sha256, method, workers, receipt, evaluat
     if digest(fit["maps"][method]) != owner_sha256:
         raise ValueError("invalid frozen Phase 7 owner map digest")
 
-    assignment = resolve(fit, method, receipt, evaluation_date)
+    assignment = _resolve_directory(fit, method, read_validated, evaluation_date)
     resolved = {**assignment, "lock_sha256": expected_sha256,
                 "owner_sha256": owner_sha256, "cost_ns": COST_NS}
     return {**resolved, "resolved_sha256": digest(resolved)}

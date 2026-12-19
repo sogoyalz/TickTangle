@@ -2,8 +2,17 @@
 
 import argparse
 import gzip
+import io
 import struct
 from pathlib import Path
+
+
+def synthetic_gzip(wire):
+    """Use the same timestamp, empty filename and OS-neutral header on all hosts."""
+    buffer = io.BytesIO()
+    with gzip.GzipFile(filename="", mode="wb", fileobj=buffer, compresslevel=9, mtime=0) as archive:
+        archive.write(wire)
+    return buffer.getvalue()
 
 
 def frame(message_type, locate, time_ns, fields):

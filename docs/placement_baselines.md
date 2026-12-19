@@ -74,6 +74,12 @@ reference on generated inputs. The candidate remains experimental. The
 held-out market evaluation and the predeclared empirical promotion gate
 remain open.
 
+## Squared-load control
+
+For a fixed set of buckets, overload packing penalizes only work above capacity. The smoothing control minimizes the sum of squared loads on those same workers and buckets. It uses the same greedy order and tie breaks with zero as the threshold. Positive work below capacity therefore still contributes to the control. For example, two simultaneous 8 ns jobs on a single worker in a 100 ns bucket have zero excess and a squared load of 256 ns². Splitting them gives 128 ns² and still zero excess.
+
+Pass `--squared-load` to the baseline fit and `--baseline squared_load` to the resolver to inspect this map separately. Version 2 sensitivity reports include the control on each width and offset, with the squared objective, excess at actual capacity, and recoverable counts per day. It is diagnostic only. The original comparators, selection rule and frozen Phase 7 study remain unchanged.
+
 ## Development sensitivity and shifted-training control
 
 Use receipts generated with the same worker count and constant service cost.
@@ -103,7 +109,10 @@ development archives and the same worker count and cost. The report
 checks that source jobs, quote versions, and isolated timings agree
 across maps. It records daily counts, seeds, the aligned gain against
 the fixed comparator, and the nearest-rank 95th percentile of shifted
-gains. Gains sum daily differences in recoverable misses. Every candidate
+gains. Both selections minimize the arithmetic mean of daily recoverable
+fractions using exact rational comparisons. Gains are the mean daily
+comparator fraction minus the candidate fraction. Multiply by 10,000 for
+the reported rate unit. Missing or zero exposure invalidates selection. Every candidate
 uses the same development days.
 
 The default is 99 shifts. Fewer shifts can exercise the runner for
@@ -114,13 +123,17 @@ comparison. Market validation remains open.
 
 ## Refit and lock the maps
 
+This lock is for the separate synthetic development route. Retain the raw sensitivity report SHA-256 independently and supply it as `REPORT_PIN` in the shell. A pin computed from an already altered file cannot establish which settings were planned.
+
+The freezer reconstructs all six settings and every requested rotation from the training receipts. For each distinct ownership assignment it independently replays every development job in ordinal order using the validated arrival, isolated completion and deadline. The candidate, comparator, controls, gains and all source metadata must match the full report before refitting. Version 1 development reports are checked against the earlier fields. Version 2 also binds the requested shift count and squared-load control. Pinning the original report guards against a consistent but different experiment. No evaluation input is used to reproduce these settings.
+
 The lock uses the exact archive and receipt digests from the development
 report. Provide every training and development receipt used in that
 report and list evaluation dates separately. Evaluation archives and
 receipts are only read after the lock is written.
 
 ```sh
-python3 -B python/placement/lock_maps.py freeze sensitivity.json \
+python3 -B python/placement/lock_maps.py freeze sensitivity.json --report-pin "$REPORT_PIN" \
   --receipt 2026-01-05 train-1.tsv --receipt 2026-01-06 train-2.tsv \
   --receipt 2026-01-07 dev-1.tsv --evaluation-date 2026-01-08 \
   --output placement-lock.json

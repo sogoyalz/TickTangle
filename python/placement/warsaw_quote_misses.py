@@ -49,6 +49,11 @@ def read_ledger(path):
     key = None
     block = None
 
+    def number(token):
+        if not token.isdecimal() or len(token)>19 or (token[0]=="0" and len(token)>1) or int(token)>=2**63:
+            raise ValueError("invalid Warsaw ledger integer")
+        return int(token)
+
     def consume(fields):
         nonlocal key, block
         expected = next(headers, None)
@@ -64,8 +69,8 @@ def read_ledger(path):
             day = date.fromisoformat(label)
             window = (window_ns(day, WINDOW_START), window_ns(day, WINDOW_END))
             key = (day, symbol)
-            if (key in sessions or symbol not in ORDER_FILES or sha256 != ORDER_FILES[symbol][1] or
-                    (int(start), int(end)) != window):
+            if (day.isoformat()!=label or day.year!=2017 or key in sessions or symbol not in ORDER_FILES or sha256 != ORDER_FILES[symbol][1] or
+                    (number(start), number(end)) != window):
                 raise ValueError("duplicate or incompatible quote ledger section")
             block = {"window": window, "action": {}, "exclusion": {}, "labels": [], "censored": Counter()}
             return
@@ -73,22 +78,24 @@ def read_ledger(path):
             raise ValueError("quote ledger row outside a session")
         if kind in ("action", "exclusion"):
             name, amount = values
-            count = int(amount)
+            count = number(amount)
             allowed = (*UPDATE_ACTIONS, RESET) if kind == "action" else CENSOR_REASONS
             if name not in allowed or name in block[kind] or count <= 0:
                 raise ValueError("invalid quote ledger action or exclusion")
             block[kind][name] = count
         elif kind == "version":
-            ordinal, time, bid, ask = map(int, values[:4])
+            ordinal, time, bid, ask = map(number, values[:4])
             next_ordinal, next_time, lifetime, reason = values[4:]
             start, end = block["window"]
             previous = block["labels"][-1] if block["labels"] else (0, 0, 0, 0)
             if (not 0 < bid < ask <= 2**32 - 1 or not start <= time < end or
                     ordinal <= previous[0] or time <= previous[1] or
-                    (previous[2] and (ordinal, time) != previous[2:])):
+                    block["censored"]["window_end"] or
+                    (previous[2] and ((ordinal, time) != previous[2:] or (bid,ask)==block["last_pair"]))):
                 raise ValueError("invalid quote ledger barrier")
+            block["last_pair"] = (bid,ask)
             if reason == "-":
-                successor, deadline, duration = int(next_ordinal), int(next_time), int(lifetime)
+                successor, deadline, duration = number(next_ordinal), number(next_time), number(lifetime)
                 if not (successor > ordinal and time < deadline < end and duration == deadline - time):
                     raise ValueError("invalid quote ledger successor")
             else:
@@ -98,13 +105,19 @@ def read_ledger(path):
                 successor = deadline = 0
             block["labels"].append((ordinal, time, successor, deadline))
         elif kind == "totals":
-            sources, window_jobs, eligible, censored = map(int, values)
+            sources, window_jobs, eligible, censored = map(number, values)
             labels = block["labels"]
-            if (sources != sum(block["action"].values()) or not 0 < window_jobs <= sources or
+            resets = block["action"].get(RESET,0)
+            excluded = block["exclusion"]
+            invalid_updates = sum(excluded.get(k,0) for k in ("missing_side","locked_or_crossed","zero_price"))
+            if (sources != sum(block["action"].values()) or not resets or not 0 < window_jobs <= sources-resets or
+                    excluded.get("window_end")!=1 or excluded.get("book_reset",0)>resets or
+                    invalid_updates + len(labels) + int(bool(labels)) > window_jobs or
                     censored != sum(block["censored"].values()) or eligible != len(labels) - censored or
                     (labels and (labels[-1][0] > sources or labels[-1][2])) or
                     any(count > block["exclusion"].get(reason, 0) for reason, count in block["censored"].items())):
                 raise ValueError("quote ledger totals do not reconcile")
+            block.pop("last_pair",None)
             block["labels"] = np.asarray(labels, dtype=np.int64).reshape(-1, 4)
             block["window_jobs"] = window_jobs
             sessions[key] = block

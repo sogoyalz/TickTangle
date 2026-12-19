@@ -8,7 +8,7 @@ from contextlib import ExitStack
 from itertools import groupby, tee, zip_longest
 from pathlib import Path
 
-from inspect_sample import paired_snapshots
+from inspect_sample import checked_rows, paired_snapshots, verify_sources
 from queue_scoring import Job, fifo_completions, score_version
 
 
@@ -162,21 +162,37 @@ def summarize(streams, reverse_tickers=False, *, service_ticks=None, owners=None
 
 
 def inspect_directory(directory, reverse_tickers, picosecond_literals, *, service_ticks=None, owners=None):
+    paths, digests = {}, {}
     with ExitStack() as inputs:
+        def source(name):
+            paths[name] = directory/name
+            digests[name] = hashlib.sha256()
+            stream = inputs.enter_context(paths[name].open(encoding="ascii", newline=""))
+            return checked_rows(stream, digests[name])
+
         streams = {}
         for ticker in TICKERS:
             prefix = f"{ticker}_2012-06-21_34200000_57600000"
-            message = inputs.enter_context(
-                (directory / f"{prefix}_message_10.csv").open(encoding="ascii", newline="")
-            )
-            book = inputs.enter_context(
-                (directory / f"{prefix}_orderbook_10.csv").open(encoding="ascii", newline="")
-            )
             streams[ticker] = paired_snapshots(
-                csv.reader(message, strict=True), csv.reader(book, strict=True), 10,
+                source(f"{prefix}_message_10.csv"), source(f"{prefix}_orderbook_10.csv"), 10,
                 picosecond_literals=picosecond_literals,
             )
-        return summarize(streams, reverse_tickers, service_ticks=service_ticks, owners=owners)
+        result = summarize(streams, reverse_tickers, service_ticks=service_ticks, owners=owners)
+    result["source_sha256"] = verify_sources(paths, digests)
+    return result
+
+
+def compare_orders(directory, picosecond_literals):
+    primary = inspect_directory(directory, False, picosecond_literals)
+    reverse = inspect_directory(directory, True, picosecond_literals)
+    primary_order = primary.pop("order_sha256")
+    reverse_order = reverse.pop("order_sha256")
+    if primary != reverse:
+        raise ValueError("source bytes or order-independent summaries changed between tie orders")
+    if (primary_order != reverse_order) != bool(primary["cross_symbol_tie_groups"]):
+        raise ValueError("order digests disagree with cross-symbol tie count")
+    primary["order_sha256"] = {"ticker_ascending": primary_order, "ticker_descending": reverse_order}
+    return primary
 
 
 def compare_queue_runs(directory, picosecond_literals, service_ns):
@@ -199,7 +215,7 @@ def compare_queue_runs(directory, picosecond_literals, service_ns):
             raise ValueError(f"dedicated-worker control failed for {ticker}")
         by_ticker[ticker] = {"shared": shared_queue, "dedicated": dedicated_queue}
     if shared != dedicated:
-        raise ValueError("worker assignment changed the input order or version summaries")
+        raise ValueError("source bytes, input order or version summaries changed between assignments")
     for ticker, scores in by_ticker.items():
         shared["symbols"][ticker]["queue_checks"] = scores
     shared["queue_checks"] = {"shared": dict(shared_total), "dedicated": dict(dedicated_total)}
@@ -222,17 +238,9 @@ def main():
             receipt["time_unit"] = "ps" if args.picosecond_literals else "ns"
             print(json.dumps(receipt, indent=2, sort_keys=True))
             return
-        primary = inspect_directory(args.directory, False, args.picosecond_literals)
-        reverse = inspect_directory(args.directory, True, args.picosecond_literals)
-        primary_order = primary.pop("order_sha256")
-        reverse_order = reverse.pop("order_sha256")
-        if primary != reverse:
-            raise ValueError("tie-order change affected order-independent summaries")
-        if (primary_order != reverse_order) != bool(primary["cross_symbol_tie_groups"]):
-            raise ValueError("order digests disagree with cross-symbol tie count")
+        primary = compare_orders(args.directory, args.picosecond_literals)
     except (OSError, ValueError, csv.Error) as error:
         parser.exit(1, f"sample merge failed: {error}\n")
-    primary["order_sha256"] = {"ticker_ascending": primary_order, "ticker_descending": reverse_order}
     primary["time_unit"] = "ps" if args.picosecond_literals else "ns"
     print(json.dumps(primary, indent=2, sort_keys=True))
 

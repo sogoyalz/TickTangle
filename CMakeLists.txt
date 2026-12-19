@@ -66,12 +66,33 @@ target_link_libraries(native_timing PRIVATE ticktangle_order_book)
 add_executable(native_archive_timing benchmarks/native_archive_timing.cpp)
 target_link_libraries(native_archive_timing PRIVATE ticktangle_native_replay)
 
-add_executable(native_development_pairs EXCLUDE_FROM_ALL benchmarks/native_development_pairs.cpp)
+add_executable(native_development_pairs benchmarks/native_development_pairs.cpp)
 target_link_libraries(native_development_pairs PRIVATE ticktangle_native_replay)
+
+add_executable(native_probe_matrix benchmarks/native_probe_matrix.cpp)
+target_link_libraries(native_probe_matrix PRIVATE ticktangle_native_replay)
+
+add_executable(replay_profile benchmarks/replay_profile.cpp)
+target_link_libraries(replay_profile PRIVATE ticktangle_native_replay)
 
 include(CTest)
 if(BUILD_TESTING)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME replay.profile COMMAND Python3::Interpreter -B
+             "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_replay_profile.py" "$<TARGET_FILE:replay_profile>")
+    add_test(NAME remediation.native_matrix COMMAND Python3::Interpreter -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_native_experiment.py" "$<TARGET_FILE_DIR:native_probe_matrix>")
+    add_test(NAME remediation.demo COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/pilot/demo.py")
+    add_test(NAME remediation.warsaw COMMAND Python3::Interpreter -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_three_map.py" "$<TARGET_FILE:warsaw_quote_replay>")
+    add_test(NAME pilot.development COMMAND Python3::Interpreter -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_pilot.py" "$<TARGET_FILE:replay_rows>")
+    add_test(NAME remediation.study COMMAND Python3::Interpreter -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_study.py" "$<TARGET_FILE:replay_rows>")
+    add_test(NAME remediation.integrity COMMAND Python3::Interpreter -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_integrity.py"
+        "$<TARGET_FILE:replay_rows>" "$<TARGET_FILE:native_timing>" "$<TARGET_FILE:native_archive_timing>"
+        "$<TARGET_FILE:native_clock_probe>" "$<TARGET_FILE:native_development_pairs>")
     add_test(NAME placement.sensitivity
              COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_placement_sensitivity.py"
                      "$<TARGET_FILE:replay_rows>")
@@ -109,8 +130,14 @@ if(BUILD_TESTING)
     add_test(NAME calibration.synthetic
              COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_native_timing.py"
                      "$<TARGET_FILE:native_timing>")
+    add_test(NAME calibration.order
+             COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_calibration_order.py"
+                     "$<TARGET_FILE:native_timing>")
     add_test(NAME calibration.archive
              COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_archive_timing.py"
+                     "$<TARGET_FILE:native_archive_timing>")
+    add_test(NAME calibration.source_blocks
+             COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_archive_blocks.py"
                      "$<TARGET_FILE:native_archive_timing>")
     add_test(NAME replay.clock_probe COMMAND native_clock_probe)
     add_executable(spsc_ring_test tests/unit/spsc_ring_test.cpp)
@@ -131,6 +158,14 @@ if(BUILD_TESTING)
 
     add_executable(order_book_trace tests/integration/order_book_trace.cpp)
     target_link_libraries(order_book_trace PRIVATE ticktangle_order_book)
+    add_test(NAME orderbook.prefix_oracle
+             COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_prefix_oracle.py"
+                     "$<TARGET_FILE:order_book_trace>")
+    set_tests_properties(orderbook.prefix_oracle PROPERTIES TIMEOUT 180)
+    add_test(NAME orderbook.archive_oracle
+             COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/check_archive_oracle.py"
+                     "$<TARGET_FILE:replay_rows>")
+    set_tests_properties(orderbook.archive_oracle PROPERTIES TIMEOUT 180)
     add_test(NAME orderbook.reference
              COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/compare_order_book.py"
                      "$<TARGET_FILE:order_book_trace>")
@@ -155,6 +190,9 @@ if(BUILD_TESTING)
 endif()
 
 if(TICKTANGLE_FUZZ)
+    add_executable(archive_fuzz tests/fuzz/archive_fuzz.cpp)
+    target_link_libraries(archive_fuzz PRIVATE ticktangle_order_book)
+    target_link_options(archive_fuzz PRIVATE -fsanitize=fuzzer)
     add_executable(session_fuzz tests/fuzz/session_fuzz.cpp)
     target_link_libraries(session_fuzz PRIVATE ticktangle_decoder)
     target_link_options(session_fuzz PRIVATE -fsanitize=fuzzer)
@@ -163,9 +201,16 @@ if(TICKTANGLE_FUZZ)
         set(fuzz_corpus "${CMAKE_CURRENT_BINARY_DIR}/fuzz-corpus")
         file(MAKE_DIRECTORY "${fuzz_corpus}")
         add_test(NAME decoder.fuzz_seeds
-                 COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/fuzz/make_seeds.py"
+                 COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/fuzz/make_seeds.py"
                          "${fuzz_seeds}")
         set_tests_properties(decoder.fuzz_seeds PROPERTIES FIXTURES_SETUP decoder_fuzz_corpus)
+        set(archive_corpus "${CMAKE_CURRENT_BINARY_DIR}/archive-corpus")
+        file(MAKE_DIRECTORY "${archive_corpus}")
+        add_test(NAME orderbook.fuzz_smoke
+                 COMMAND archive_fuzz -seed=1729 -runs=5000 -max_len=8192 -timeout=5 -rss_limit_mb=1024
+                         "${archive_corpus}" "${fuzz_seeds}")
+        set_tests_properties(orderbook.fuzz_smoke PROPERTIES
+                             FIXTURES_REQUIRED decoder_fuzz_corpus TIMEOUT 90)
         add_test(NAME decoder.fuzz_smoke
                  COMMAND session_fuzz -seed=1 -runs=5000 -max_len=4096 -timeout=5 -rss_limit_mb=1024
                          "${fuzz_corpus}" "${fuzz_seeds}")

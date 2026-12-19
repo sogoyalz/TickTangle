@@ -84,23 +84,32 @@ ArchiveQuoteLifetimes derive_archive_quote_lifetimes(std::istream& archive, cons
             }
             break;
         case 'Q':
-            require_instrument(instruments, locate).result.lifetimes.auction_boundary(stamp);
-            break;
-        case 'h':
-            if (body[19] == std::byte{'Q'}) { // Nasdaq market center.
-                auto& state = require_instrument(instruments, locate);
-                if (body[20] != std::byte{'H'} && body[20] != std::byte{'T'}) {
-                    throw std::runtime_error("invalid Nasdaq operational halt action");
+        case 'h': {
+            auto& state = require_instrument(instruments, locate);
+            const bool cross = header.message_type == 'Q';
+            const auto offset = cross ? 19u : 11u;
+            for (std::size_t index = 0; index < 8; ++index) {
+                if (std::to_integer<char>(body[offset + index]) != state.result.padded_symbol[index]) {
+                    throw std::runtime_error("boundary stock disagrees with session directory");
                 }
-                for (std::size_t index = 0; index < 8; ++index) {
-                    if (std::to_integer<char>(body[11 + index]) != state.result.padded_symbol[index]) {
-                        throw std::runtime_error("operational halt stock disagrees with session directory");
-                    }
-                }
+            }
+            if (cross) {
+                state.result.lifetimes.auction_boundary(stamp);
+                break;
+            }
+            const auto center = body[19];
+            if (center != std::byte{'Q'} && center != std::byte{'B'} && center != std::byte{'X'}) {
+                throw std::runtime_error("unknown operational halt market center");
+            }
+            if (body[20] != std::byte{'H'} && body[20] != std::byte{'T'}) {
+                throw std::runtime_error("invalid operational halt action");
+            }
+            if (center == std::byte{'Q'}) {
                 state.operational_halt = body[20] == std::byte{'H'};
                 update_eligibility(state, stamp, registry);
             }
             break;
+        }
         default:
             break;
         }

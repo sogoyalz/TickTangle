@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "scope": "nasdaq_v1",
+  "sessions": {
+    "2025-12-08": {
+      "file": "S120825-v50.txt.gz",
+      "provider": "Nasdaq",
+      "authorization": "",
+      "source_id": "",
+      "sha256": "",
+      "stream_sha256": ""
+    },
+    "2025-12-09": {
+      "file": "S120925-v50.txt.gz",
+      "provider": "Nasdaq",
+      "authorization": "",
+      "source_id": "",
+      "sha256": "",
+      "stream_sha256": ""
+    },
+    "2025-12-10": {
+      "file": "S121025-v50.txt.gz",
+      "provider": "Nasdaq",
+      "authorization": "",
+      "source_id": "",
+      "sha256": "",
+      "stream_sha256": ""
+    },
+    "2025-12-11": {
+      "file": "S121125-v50.txt.gz",
+      "provider": "Nasdaq",
+      "authorization": "",
+      "source_id": "",
+      "sha256": "",
+      "stream_sha256": ""
+    },
+    "2025-12-12": {
+      "file": "S121225-v50.txt.gz",
+      "provider": "Nasdaq",
+      "authorization": "",
+      "source_id": "",
+      "sha256": "",
+      "stream_sha256": ""
+    },
+    "2025-12-16": {
+      "file": "S121625-v50.txt.gz",
+      "provider": "Nasdaq",
+      "authorization": "",
+      "source_id": "",
+      "sha256": "",
+      "stream_sha256": ""
+    },
+    "2025-12-17": {
+      "file": "S121725-v50.txt.gz",
+      "provider": "Nasdaq",
+      "authorization": "",
+      "source_id": "",
+      "sha256": "",
+      "stream_sha256": ""
+    },
+    "2025-12-18": {
+      "file": "S121825-v50.txt.gz",
+      "provider": "Nasdaq",
+      "authorization": "",
+      "source_id": "",
+      "sha256": "",
+      "stream_sha256": ""
+    }
+  }
+}

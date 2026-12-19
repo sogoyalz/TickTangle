@@ -25,11 +25,22 @@ TimePoint now_ns() noexcept {
     return std::chrono::time_point_cast<Nanoseconds>(Clock::now());
 }
 
+// Only the owning worker writes this stream during a trial. The producer
+// writes its own rows, then joins the streams after all workers have drained.
+struct WorkerProbe {
+    std::uint64_t start_ns;
+    std::uint64_t finish_ns;
+};
+
 struct ReplayWorker {
     explicit ReplayWorker(std::size_t capacity) : ring(capacity) {}
 
     SpscRing ring;
+    std::vector<WorkerProbe> probes;
+    std::size_t started = 0;
+    std::size_t collected = 0;
     std::size_t completed_jobs = 0;
+    std::uint64_t drain_ns = 0;
     std::optional<PacedReplayFailure> failure;
 };
 
@@ -66,7 +77,8 @@ std::vector<OrderBook*> route_books(const InitializedReplayWindow& window,
 } // namespace
 
 PacedReplayResult run_paced_replay(const InitializedReplayWindow& window, std::size_t ring_capacity,
-                                  std::size_t max_timing_rows) {
+                                  std::size_t max_timing_rows, NativeTrialOptions options, ReplayProfile* profile) {
+    const auto setup_start = profile ? now_ns() : TimePoint{};
     const auto worker_count = window.backlog_at_measurement.size();
     if (worker_count == 0 || std::cmp_greater(worker_count, std::latch::max()) ||
         window.first_measured_job >= window.jobs.size() || window.jobs.front().due_offset_ns != 0) {
@@ -79,7 +91,24 @@ PacedReplayResult run_paced_replay(const InitializedReplayWindow& window, std::s
 
     PacedReplayResult result;
     result.planned_jobs = window.jobs.size();
-    result.attempts.resize(std::min(result.planned_jobs, max_timing_rows));
+    result.options = options;
+    std::vector<detail::ProbeBlock> blocks;
+    if (options.probe_stride == 1) {
+        result.expected_probes = result.planned_jobs;
+    } else if (options.probe_stride > 1) {
+        blocks.resize(detail::ProbeBlock::count(window.jobs.size()));
+        for (std::size_t i = 0; i < window.jobs.size(); ++i) {
+            auto& block = blocks[i / detail::ProbeBlock::width];
+            if (i % detail::ProbeBlock::width == 0) block.prefix = result.expected_probes;
+            if (window.jobs[i].ordinal % options.probe_stride == 0) {
+                block.mask |= detail::ProbeBlock::bit(i);
+                if (result.expected_probes < max_timing_rows) result.sampled_indexes.push_back(i);
+                ++result.expected_probes;
+            }
+        }
+    }
+    const detail::ProbePlan plan{options, blocks};
+    result.attempts.resize(std::min(result.expected_probes, max_timing_rows));
     result.final_books = window.initial_books;
     const auto routed = route_books(window, result.final_books);
 
@@ -87,6 +116,19 @@ PacedReplayResult run_paced_replay(const InitializedReplayWindow& window, std::s
     workers.reserve(worker_count);
     for (std::size_t index = 0; index < worker_count; ++index) {
         workers.push_back(std::make_unique<ReplayWorker>(ring_capacity));
+    }
+
+    // Count only probes that fit the timing budget. A rejected ring push
+    // does not generate a worker probe. No allocation occurs during service.
+    if (!result.attempts.empty()) {
+        std::vector<std::size_t> counts(worker_count);
+        for (std::size_t slot = 0; slot < result.attempts.size(); ++slot) {
+            const auto index = options.probe_stride == 1 ? slot : result.sampled_indexes[slot];
+            ++counts[window.jobs[index].worker];
+        }
+        for (std::size_t i = 0; i < worker_count; ++i) {
+            workers[i]->probes.resize(counts[i]);
+        }
     }
 
     TimePoint origin;
@@ -107,19 +149,27 @@ PacedReplayResult run_paced_replay(const InitializedReplayWindow& window, std::s
                 const bool draining = closed.load(std::memory_order_acquire) || stop.stop_requested();
                 std::size_t index;
                 if (worker->ring.try_pop(index)) {
-                    auto& timing = result.attempts[index];
-                    timing.worker_start_ns = elapsed();
+                    WorkerProbe* probe = nullptr;
+                    if (plan.selected(index)) {
+                        probe = &worker->probes[worker->started++];
+                        probe->start_ns = elapsed();
+                    }
                     try {
-                        routed[index]->apply(window.jobs[index].delta);
+                        if (!options.null_consumer) routed[index]->apply(window.jobs[index].delta);
                     } catch (...) {
                         worker->failure = PacedReplayFailure{PacedReplayFailureReason::worker_error, index,
                                                              std::current_exception()};
                         failed.store(true, std::memory_order_release);
                         return;
                     }
-                    timing.worker_finish_ns = elapsed();
+                    if (probe) probe->finish_ns = elapsed();
                     ++worker->completed_jobs;
                 } else if (draining) {
+                    // A stop request during thread construction can precede origin.
+                    // A rejected first probe can close the ring during the lead.
+                    if (!stop.stop_requested()) {
+                        worker->drain_ns = (std::max(now_ns(), origin) - origin).count();
+                    }
                     return;
                 } else {
                     std::this_thread::yield();
@@ -154,31 +204,78 @@ PacedReplayResult run_paced_replay(const InitializedReplayWindow& window, std::s
         return false;
     };
 
+    // Capacity trials share the same future start but never pace individual jobs.
+    if (!options.paced) (void)wait_until(0);
     const auto dispatch = detail::dispatch_schedule(
-        window.jobs, result.attempts, wait_until, elapsed,
-        [&](std::size_t index) -> SpscRing& { return workers[index]->ring; });
+        window.jobs, result.attempts, [&](std::uint64_t due) {
+            return options.paced ? wait_until(due) : !failed.load(std::memory_order_acquire);
+        }, elapsed,
+        [&](std::size_t index) -> SpscRing& { return workers[index]->ring; }, plan);
     closed.store(true, std::memory_order_release);
     for (auto& thread : threads) {
         thread.join();
     }
+    const auto joined = profile ? now_ns() : TimePoint{};
     result.published_jobs = dispatch.published_jobs;
-    result.attempts.resize(dispatch.attempted_jobs);
+    result.attempted_jobs = dispatch.attempted_jobs;
+    if (options.probe_stride == 1) {
+        result.attempts.resize(dispatch.attempted_jobs);
+    } else {
+        auto& indexes = result.sampled_indexes;
+        indexes.erase(std::ranges::lower_bound(indexes, dispatch.attempted_jobs), indexes.end());
+        result.attempts.resize(indexes.size());
+    }
     result.failure = dispatch.failure;
     if (result.failure && result.failure->reason == PacedReplayFailureReason::ring_full) {
         result.first_full_job = result.failure->job_index;
     }
+    // Each worker consumes a FIFO subsequence of the published prefix.
+    // Read that stream in source order without storing a slot per probe.
+    // Include the start of a throwing job, never a completion for that job
+    // or any later job on its worker. Other workers still drain normally.
+    for (std::size_t slot = 0; slot < result.attempts.size(); ++slot) {
+        const auto index = options.probe_stride == 1 ? slot : result.sampled_indexes[slot];
+        if (index >= result.published_jobs) break;
+        auto& worker = *workers[window.jobs[index].worker];
+        if (worker.collected == worker.started) continue;
+        const auto& probe = worker.probes[worker.collected++];
+        auto& row = result.attempts[slot];
+        row.worker_start_ns = probe.start_ns;
+        if (!worker.failure || worker.failure->job_index != index) {
+            row.worker_finish_ns = probe.finish_ns;
+        }
+    }
     for (const auto& worker : workers) {
         result.completed_jobs += worker->completed_jobs;
+        result.elapsed_ns = std::max(result.elapsed_ns, worker->drain_ns);
         if (worker->failure && (!result.failure || worker->failure->job_index < result.failure->job_index)) {
             result.failure = worker->failure;
         }
     }
+    const auto collected = profile ? now_ns() : TimePoint{};
     if (!result.failure || result.failure->reason != PacedReplayFailureReason::worker_error) {
         if (const auto timing_failure = detail::audit_dispatch_timings(window.jobs, result.attempts,
-                                                                       result.published_jobs)) {
+                                                                       result.published_jobs, worker_count, plan)) {
             result.failure = timing_failure;
         } else if (result.completed_jobs != result.published_jobs) {
             result.failure = PacedReplayFailure{PacedReplayFailureReason::missing_completion, std::nullopt};
+        }
+    }
+    if (profile) {
+        const auto audited = now_ns();
+        *profile = {};
+        profile->setup_ns = (ready_at - setup_start).count();
+        // Charge only the lead actually observed if we joined before the origin.
+        const auto start = std::min(origin, joined);
+        profile->lead_ns = (start - ready_at).count();
+        profile->run_and_join_ns = (joined - start).count();
+        profile->collect_ns = (collected - joined).count();
+        profile->audit_ns = (audited - collected).count();
+        profile->lookup_bytes = blocks.capacity() * sizeof(detail::ProbeBlock);
+        profile->sampled_index_bytes = result.sampled_indexes.capacity() * sizeof(std::size_t);
+        profile->output_bytes = result.attempts.capacity() * sizeof(NativeDispatchTiming);
+        for (const auto& worker : workers) {
+            profile->worker_probe_bytes += worker->probes.capacity() * sizeof(WorkerProbe);
         }
     }
     return result;

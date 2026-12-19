@@ -116,6 +116,22 @@ def sha256(path):
     return digest.hexdigest()
 
 
+def checked_rows(stream, digest):
+    """Hash the exact ASCII lines read by the parser, including original CR/LF."""
+    def lines():
+        for line in stream:
+            digest.update(line.encode("ascii"))
+            yield line
+    return csv.reader(lines(), strict=True)
+
+
+def verify_sources(paths, digests):
+    pins = {key:value.hexdigest() for key,value in digests.items()}
+    if not paths or paths.keys()!=pins.keys() or any(sha256(p)!=pins[k] for k,p in paths.items()):
+        raise ValueError("CSV input changed during inspection")
+    return pins
+
+
 def main():
     parser = argparse.ArgumentParser(description="Inspect one ordered pair of local sample CSVs.")
     parser.add_argument("message", type=Path)
@@ -125,14 +141,17 @@ def main():
     if args.depth < 1:
         parser.error("--depth must be positive")
 
+    paths = {"message":args.message, "book":args.book}
+    digests = {key:hashlib.sha256() for key in paths}
     try:
         with (
             args.message.open(encoding="ascii", newline="") as message,
             args.book.open(encoding="ascii", newline="") as book,
         ):
-            receipt = inspect_rows(csv.reader(message, strict=True), csv.reader(book, strict=True), args.depth)
+            receipt = inspect_rows(checked_rows(message, digests["message"]),
+                                   checked_rows(book, digests["book"]), args.depth)
         receipt["depth"] = args.depth
-        receipt["sha256"] = {"message": sha256(args.message), "book": sha256(args.book)}
+        receipt["sha256"] = verify_sources(paths, digests)
     except (OSError, ValueError, csv.Error) as error:
         parser.exit(1, f"sample inspection failed: {error}\n")
     print(json.dumps(receipt, indent=2, sort_keys=True))

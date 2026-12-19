@@ -23,6 +23,8 @@ struct ReplayVersionRow {
 
 class ReplayHistory {
 public:
+    static constexpr std::size_t block_rows = 32;
+
     ReplayHistory(std::size_t workers, std::uint64_t cost)
         : cost_ns(cost), workers_(workers), instruments_(65'536) {}
 
@@ -114,7 +116,6 @@ public:
     }
 
 private:
-    static constexpr std::size_t block_rows = 32;
     static constexpr auto no_block = std::numeric_limits<std::uint64_t>::max();
 
     struct WorkerClock {

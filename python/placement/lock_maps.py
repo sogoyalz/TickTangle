@@ -10,7 +10,7 @@ from datetime import date
 from pathlib import Path
 
 from baselines import METHODS, TYPES, VENUE, fit, resolve
-from sensitivity import BUCKETS_NS, COMPARATORS, DEFAULT_BUCKET_NS
+from sensitivity import BUCKETS_NS, COMPARATORS, DEFAULT_BUCKET_NS, evaluate
 
 
 def canonical(value):
@@ -21,11 +21,28 @@ def digest(value):
     return hashlib.sha256(canonical(value)).hexdigest()
 
 
-def refit(report_path, receipts, evaluation_dates, *, baselines_only=False):
+def unique_object(items):
+    obj = dict(items)
+    if len(obj) != len(items):
+        raise ValueError("duplicate placement field")
+    return obj
+
+
+def refit(report_path, receipts, evaluation_dates, *, baselines_only=False, report_pin=None):
     report_bytes = report_path.read_bytes()
-    report = json.loads(report_bytes)
-    if report["schema"] != 1 or report["scope"] != "development_only":
-        raise ValueError("expected a version 1 development report")
+    if report_pin is not None and hashlib.sha256(report_bytes).hexdigest() != report_pin:
+        raise ValueError("development report pin mismatch")
+    report = json.loads(report_bytes, object_pairs_hook=unique_object)
+    if (type(report["schema"]) is not int or report["schema"] not in (1, 2)
+            or report["scope"] != "development_only"):
+        raise ValueError("unsupported development report")
+    if (any(type(report[k]) is not int for k in ("workers", "seed", "open_ns"))
+            or not 1 <= report["workers"] <= 65535 or report["seed"] < 0
+            or not 0 <= report["open_ns"] < 86400 * 10**9):
+        raise ValueError("invalid development settings")
+    shifts = report["shift_controls"]
+    if not isinstance(shifts, list) or not 1 <= len(shifts) <= 999:
+        raise ValueError("missing or invalid shift controls")
     bucket_ns = report["selected_bucket_ns"]
     comparator = report["comparator"]
     reference_ns = report["comparator_bucket_ns"]
@@ -35,6 +52,11 @@ def refit(report_path, receipts, evaluation_dates, *, baselines_only=False):
         date.fromisoformat(row["date"]): (row["archive_sha256"], row["receipt_sha256"])
         for row in report["training"]
     }
+    if len(expected) != len(report["training"]) or not expected or not report["development"]:
+        raise ValueError("missing or duplicate training or development dates")
+    if min(map(date.fromisoformat, report["development"])) <= max(expected):
+        raise ValueError("development dates must follow training")
+    training_dates = set(expected)
     for label, row in report["development"].items():
         day = date.fromisoformat(label)
         if day in expected:
@@ -55,6 +77,15 @@ def refit(report_path, receipts, evaluation_dates, *, baselines_only=False):
         day = date.fromisoformat(source["date"])
         if observed != expected[day]:
             raise ValueError(f"refit receipt does not match the development report for {day}")
+
+    # Reproduce the entire development comparison from receipt jobs. Never use
+    # the proposed winner as input to the independent FIFO scoring pass.
+    training = {day: receipts[day] for day in training_dates}
+    development = {day: (path, None) for day, path in receipts.items() if day not in training_dates}
+    regenerated = evaluate(training, development, None, report["workers"], cost, report["seed"],
+                           report["open_ns"], len(shifts), schema=report["schema"])
+    if canonical(regenerated) != canonical(report):
+        raise ValueError("development report does not match replayed comparisons")
 
     maps = {}
     for method in METHODS:
@@ -117,6 +148,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     freeze = commands.add_parser("freeze")
     freeze.add_argument("report", type=Path)
+    freeze.add_argument("--report-pin", help="independently retained SHA-256 of development report")
     freeze.add_argument("--receipt", nargs=2, action="append", required=True, metavar=("DATE", "PATH"))
     freeze.add_argument("--evaluation-date", type=date.fromisoformat, action="append", required=True)
     freeze.add_argument("--baselines-only", action="store_true")
@@ -134,9 +166,9 @@ def main():
             if len(receipts) != len(args.receipt) or len(evaluation_dates) != len(args.evaluation_date):
                 raise ValueError("duplicate refit or evaluation date")
             write_lock(args.output, refit(args.report, receipts, evaluation_dates,
-                                          baselines_only=args.baselines_only))
+                                          baselines_only=args.baselines_only, report_pin=args.report_pin))
         else:
-            resolved = resolve_locked(json.loads(args.lock.read_bytes()), args.method, args.receipt, args.date)
+            resolved = resolve_locked(json.loads(args.lock.read_bytes(), object_pairs_hook=unique_object), args.method, args.receipt, args.date)
             sys.stdout.buffer.write(canonical(resolved) + b"\n")
     except (OSError, ValueError, KeyError, IndexError, TypeError, ImportError) as error:
         parser.exit(1, f"{error}\n")

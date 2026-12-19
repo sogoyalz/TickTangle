@@ -148,6 +148,20 @@ class WarsawQuoteMissesTest(unittest.TestCase):
         self.assertIsNone(scoring.with_rates(scoring.classify(empty, empty, empty, empty, 2))[
             "paired_improvement_per_10000"])
 
+    def test_rejects_digest_correct_impossible_ledger(self):
+        body = self.ledger.read_bytes().split(b"ledger_sha256\t")[0]
+        for old,new in [(b"\t1020000\t1100000",b"\t1010000\t1100000"),
+                        (b"exclusion\twindow_end\t1",b"exclusion\twindow_end\t2"),
+                        (b"action\tF\t1",b"action\tF\t+1"),
+                        (b"action\tF\t1",b"action\tF\t01"),
+                        (b"action\tF\t1",b"action\tF\t9223372036854775808")]:
+            with self.subTest(new=new):
+                data = body.replace(old,new,1)
+                self.assertNotEqual(data,body)
+                self.ledger.write_bytes(data+b"ledger_sha256\t"+hashlib.sha256(data).hexdigest().encode()+b"\n")
+                with self.assertRaises(ValueError):
+                    scoring.read_ledger(self.ledger)
+
     def test_rejects_tampered_or_unmatched_ledger(self):
         body, footer = self.ledger.read_bytes().rsplit(b"ledger_sha256\t", 1)
         changed = body.replace(b"version\t5\t", b"version\t4\t", 1)

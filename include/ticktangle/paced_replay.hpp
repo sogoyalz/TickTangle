@@ -30,21 +30,51 @@ struct PacedReplayFailure {
     std::exception_ptr worker_error{};
 };
 
+struct NativeTrialOptions {
+    // 0 disables per-job timestamps. Otherwise select ordinal % stride == 0.
+    std::size_t probe_stride = 1;
+    bool paced = true;
+    bool null_consumer = false;
+};
+
+// Optional development measurements. Durations partition setup through
+// validation. Payload bytes count vector capacity, excluding allocator metadata.
+struct ReplayProfile {
+    std::uint64_t setup_ns = 0;
+    std::uint64_t lead_ns = 0;
+    std::uint64_t run_and_join_ns = 0;
+    std::uint64_t collect_ns = 0;
+    std::uint64_t audit_ns = 0;
+    std::size_t lookup_bytes = 0;
+    std::size_t sampled_index_bytes = 0;
+    std::size_t worker_probe_bytes = 0;
+    std::size_t output_bytes = 0;
+};
+
 struct PacedReplayResult {
-    // Rows use the input window's job indexes, including warm-up jobs.
+    NativeTrialOptions options{};
+    std::size_t expected_probes = 0;
+    std::size_t attempted_jobs = 0;
+    std::uint64_t elapsed_ns = 0;
+    // For full probes the row index is the input index. For samples use
+    // sampled_indexes to recover the input index of each retained row.
+    std::vector<std::size_t> sampled_indexes;
     std::vector<NativeDispatchTiming> attempts;
     std::map<std::uint16_t, OrderBook> final_books;
     std::size_t planned_jobs = 0;
     std::size_t published_jobs = 0;
     std::size_t completed_jobs = 0;
-    // When full, the final attempt was rejected and the books reflect the
-    // drained prefix. That final row has no worker timestamps.
+    // Ring-full stops dispatch and drains the published prefix. A probed
+    // rejected attempt has no worker timestamps.
     std::optional<std::size_t> first_full_job;
     std::optional<PacedReplayFailure> failure;
 
     [[nodiscard]] bool valid() const noexcept {
         return !failure && planned_jobs != 0 && published_jobs == planned_jobs &&
-               completed_jobs == published_jobs && attempts.size() == published_jobs;
+               completed_jobs == published_jobs && attempted_jobs == planned_jobs &&
+               attempts.size() == expected_probes &&
+               (options.probe_stride == 1 ? attempts.size() == planned_jobs :
+                attempts.size() == sampled_indexes.size());
     }
 };
 
@@ -56,6 +86,8 @@ inline constexpr std::size_t default_paced_timing_rows = 1'000'000;
 // returns diagnostics and any partial books after the workers join.
 [[nodiscard]] PacedReplayResult run_paced_replay(const InitializedReplayWindow& window,
                                                  std::size_t ring_capacity,
-                                                 std::size_t max_timing_rows = default_paced_timing_rows);
+                                                 std::size_t max_timing_rows = default_paced_timing_rows,
+                                                 NativeTrialOptions options = {},
+                                                 ReplayProfile* profile = nullptr);
 
 } // namespace ticktangle

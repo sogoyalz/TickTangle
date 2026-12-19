@@ -7,6 +7,7 @@
 
 #include <array>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
@@ -83,6 +84,84 @@ void require_rejected(const std::string& compressed) {
     throw std::logic_error("invalid archive returned a quote table");
 }
 
+void verify_scorer_rejection() {
+    ArchiveQuoteLifetimes archive{};
+    archive.jobs = {{1, 0, 1, 'A'}, {2, 0, 2, 'A'}, {3, 1, 1, 'A'}};
+    const std::vector<JobTiming> shared{{archive.jobs[0], 0, 0, 5}, {archive.jobs[1], 1, 0, 5},
+                                        {archive.jobs[2], 0, 5, 10}};
+    auto isolated = shared;
+    for (auto& row : isolated) {
+        row.worker = row.job.stock_locate;
+    }
+    (void)score_lifetimes(archive, shared, isolated);
+    const auto reject = [&](auto rows, auto own) {
+        try {
+            (void)score_lifetimes(archive, rows, own);
+        } catch (const std::invalid_argument&) {
+            return;
+        }
+        throw std::logic_error("invalid external timing accepted");
+    };
+    auto bad = shared;
+    bad[2].start_ns = 1;
+    bad[2].finish_ns = 6;
+    auto overlapping = isolated;
+    overlapping[2] = bad[2];
+    overlapping[2].worker = 1;
+    reject(bad, overlapping);
+    reject(shared, overlapping);
+    bad = shared;
+    bad[2].worker = 1;
+    reject(bad, isolated);
+    bad = shared;
+    bad[2].finish_ns = 11;
+    reject(bad, isolated);
+    bad[2].finish_ns = 0;
+    reject(bad, isolated);
+    bad[2] = bad[1];
+    reject(bad, isolated);
+    bad.pop_back();
+    reject(bad, isolated);
+    bad = shared;
+    bad[1].worker = 0;
+    reject(bad, isolated);
+    auto wrong_own = isolated;
+    wrong_own[1].worker = 1;
+    reject(shared, wrong_own);
+    wrong_own = isolated;
+    wrong_own[2].finish_ns = 11;
+    reject(shared, wrong_own);
+    const auto original = archive.jobs;
+    auto invalid_job = [&](ReplayJob modified) {
+        archive.jobs[0] = modified;
+        auto both = shared;
+        auto own = isolated;
+        both[0].job = own[0].job = modified;
+        reject(both, own);
+        archive.jobs = original;
+    };
+    invalid_job({0, 0, 1, 'A'});
+    invalid_job({2, 0, 1, 'A'});
+    invalid_job({1, 0, 0, 'A'});
+    invalid_job({1, 0, 1, 'Q'});
+    auto reversed = shared;
+    wrong_own = isolated;
+    archive.jobs[2].arrival_ns = 0;
+    archive.jobs[1].arrival_ns = 1;
+    for (auto* rows : {&reversed, &wrong_own}) {
+        (*rows)[1].job = archive.jobs[1];
+        (*rows)[1].start_ns = 1;
+        (*rows)[2].job = archive.jobs[2];
+    }
+    reject(reversed, wrong_own);
+    constexpr auto last = std::numeric_limits<std::uint64_t>::max();
+    archive.jobs = {{1, last-1, 1, 'A'}};
+    std::vector<JobTiming> boundary{{archive.jobs.front(), 1, last-1, last}};
+    (void)score_lifetimes(archive, boundary, boundary);
+    boundary[0].finish_ns = 0;
+    reject(boundary, boundary);
+}
+
 void verify_complete_archive() {
     ArchiveFixture fixture;
     fixture.event(0, 'O');
@@ -108,7 +187,7 @@ void verify_complete_archive() {
     fixture.status(9, 1, 'T');
     fixture.add(10, 1, 10, 'B', 106);
     fixture.add(11, 1, 11, 'B', 107);
-    fixture.frame('Q', 1, 12, std::string(29, '\0'));
+    fixture.frame('Q', 1, 12, std::string(8, '\0') + fixture.symbol(1) + std::string(12, '\0') + 'O');
     fixture.add(13, 1, 12, 'B', 108);
     fixture.add(14, 1, 13, 'B', 109);
     fixture.event(15, 'M');
@@ -148,6 +227,21 @@ void verify_complete_archive() {
                 window.back().job.ordinal == barrier && window.back().finish_ns == 11,
             "archive window lost premarket and earlier regular-session backlog");
     const auto isolated = simulate_symbol_fifo(result.jobs, costs);
+    // Keep the job clocks valid while breaking the join to the quote ledger.
+    auto mismatched = result;
+    mismatched.instruments.front().stock_locate = 2;
+    try {
+        (void)score_lifetimes(mismatched, timings, isolated);
+        throw std::logic_error("quote from another book joined to a matching ordinal");
+    } catch (const std::invalid_argument&) {
+    }
+    mismatched = result;
+    mismatched.jobs.clear();
+    try {
+        (void)score_lifetimes(mismatched, {}, {});
+        throw std::logic_error("orphan quote accepted without jobs");
+    } catch (const std::invalid_argument&) {
+    }
     const auto scores = score_lifetimes(result, timings, isolated);
     require(scores.eligible.size() == 2 && scores.expired == 2 && scores.censored == 4 &&
                 scores.intrinsic == 2 && scores.isolation_recoverable == 0 &&
@@ -369,6 +463,7 @@ void verify_native_market_hours() {
 
 int main() {
     try {
+        verify_scorer_rejection();
         verify_complete_archive();
         verify_operational_halt();
         verify_native_window();

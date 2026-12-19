@@ -10,6 +10,7 @@
 #include <numeric>
 #include <random>
 #include <stdexcept>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -251,20 +252,39 @@ double sample(std::uint16_t symbols, Mix workload, std::size_t design, double cl
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
     try {
         static_assert(Clock::is_steady);
+        const std::string_view option = argc > 1 ? argv[1] : "";
+        const bool plan = option == "--training-plan";
+        const bool reverse = option == "--reverse-training";
+        if (argc != 1 && (argc != 2 || (!plan && !reverse))) {
+            throw std::invalid_argument("usage: native_timing [--training-plan|--reverse-training]");
+        }
         const double clock_step_ns = clock_min_step();
-        std::cout << std::setprecision(17)
+        if (!plan) {
+            std::cout << std::setprecision(17)
                   << "split,symbols,type,jobs,initialized_orders,samples,clock_min_step_ns,empty_median_ns,"
                      "active_min_ns,active_median_ns,active_max_ns,median_ns_per_job,"
                      "A,F,E,C,X,D,U,predicted_ns,relative_error,synthetic_20pct_check,"
                      "training_design,A_plus_D_ns,F_plus_D_ns,E_ns,C_ns,X_ns,U_ns\n";
+        }
         std::mt19937 random(1729);
         for (const std::uint16_t symbols : {1, 64}) {
             std::array<std::size_t, design_count> designs;
             std::iota(designs.begin(), designs.end(), std::size_t{0});
             std::ranges::shuffle(designs, random);
+            if (plan) {
+                std::cout << symbols;
+                for (const auto design : designs) {
+                    std::cout << ',' << design;
+                }
+                std::cout << '\n';
+                continue;
+            }
+            if (reverse) {
+                std::ranges::reverse(designs);
+            }
             std::array<double, design_count> measured{};
             for (const auto design : designs) {
                 measured[design] = sample(symbols, Mix::training, design, clock_step_ns);
@@ -272,6 +292,10 @@ int main() {
             const auto fitted = fit_costs(measured);
             sample(symbols, Mix::original_holdout, 0, clock_step_ns, fitted);
             sample(symbols, Mix::alternate_holdout, 0, clock_step_ns, fitted);
+        }
+        std::cout.flush();
+        if (!std::cout) {
+            throw std::runtime_error("could not write synthetic calibration rows");
         }
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

@@ -2,6 +2,7 @@
 
 import argparse
 import gzip
+import hashlib
 import json
 import subprocess
 import sys
@@ -13,6 +14,7 @@ from pathlib import Path
 from check_placement_baselines import ROOT, co_burst_training_fixture, run
 from replay_fixture import fixture
 from baselines import stable_owner
+from lock_maps import refit
 from sensitivity import FIVE_MIN_NS, shifted_demand
 
 RUNNER = ROOT / "python" / "placement" / "sensitivity.py"
@@ -84,6 +86,45 @@ def check_lock(executable, directory, report_bytes, training, development_receip
     result = lock_command(*command, "--output", lock_path, check=False)
     assert result.returncode != 0 and lock_path.read_bytes() == frozen
 
+    paths = {date.fromisoformat(day):Path(path) for _,day,path in pairs}
+    future = [date(2026,1,4)]
+    original = json.loads(report_bytes)
+    pin = hashlib.sha256(report_bytes).hexdigest()
+    assert refit(report_path, paths, future, report_pin=pin) == json.loads(frozen)
+    changed = directory / "changed.json"
+    def reject_report(raw, **options):
+        changed.write_bytes(raw)
+        try:
+            refit(changed, paths, future, **options)
+        except ValueError:
+            return
+        raise AssertionError("accepted unsupported development evidence")
+
+    reject_report(report_bytes, report_pin="0"*64)
+    reject_report(b'{"seed":1729,' + report_bytes[1:])
+    for field,value in (("selected_bucket_ns", 1000000), ("comparator","peak"),
+                        ("settings",[]), ("shift_controls",[]), ("workers",True),
+                        ("shift_gain_percentile_95",0.25), ("shift_count",98)):
+        reject_report(json.dumps({**original, field:value}).encode())
+    for path,value in [
+            (("settings",0,"recoverable_by_day","cpu","2026-01-03"),0),
+            (("settings",0,"squared_load_control","recoverable_by_day","2026-01-03"),1),
+            (("shift_controls",2,"seed"),1729),
+            (("shift_controls",3,"gain"),1),
+            (("development","2026-01-03","eligible"),2)]:
+        altered = json.loads(report_bytes)
+        node = altered
+        for key in path[:-1]:
+            node = node[key]
+        node[path[-1]] = value
+        reject_report(json.dumps(altered).encode())
+    legacy = json.loads(report_bytes)
+    legacy["schema"] = 1
+    del legacy["shift_count"]
+    for setting in legacy["settings"]:
+        del setting["squared_load_control"]
+    changed.write_text(json.dumps(legacy))
+    assert refit(changed,paths,future)["maps"] == json.loads(frozen)["maps"]
     lock = json.loads(frozen)
     assert lock["scope"] == "synthetic" and lock["selected_bucket_ns"] == 100_000
     assert lock["comparator"] == "cpu" and lock["cost_ns"] == cost
@@ -159,6 +200,9 @@ def check_experiment(executable, directory):
     assert result.stdout == repeat.stdout
     report = json.loads(result.stdout)
     assert report["scope"] == "development_only"
+    assert report["schema"] == 2 and report["shift_count"] == 99
+    assert all("squared_load_control" in row for row in report["settings"])
+    assert report["settings"][0]["squared_load_control"]["training_objective"]["objective_ns_squared"] == 38400000000
     assert len(report["settings"]) == 6 and len(report["shift_controls"]) == 99
     assert [(row["bucket_ns"], row["offset_ns"]) for row in report["settings"]] == [
         (10_000, 0), (10_000, 5_000), (100_000, 0), (100_000, 50_000),

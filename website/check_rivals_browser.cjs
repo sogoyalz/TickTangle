@@ -1,0 +1,117 @@
+'use strict';
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+const {readFileSync}=require('node:fs');
+const {resolve}=require('node:path');
+const {pathToFileURL}=require('node:url');
+(async()=>{
+  const browser=await chromium.launch({headless:true});
+  try{
+    const page=await browser.newPage({viewport:{width:1366,height:940}});
+    const errors=[];
+    page.setDefaultTimeout(8000);
+    page.on('pageerror',err=>{errors.push(err.message);console.error(err.message)});
+    page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
+    await page.route(/^https?:/,route=>{errors.push(route.request().url());return route.abort()});
+    const $=s=>page.locator(s);
+    const click=id=>$('#'+id).click();
+    const status=part=>page.waitForFunction(t=>document.querySelector('#rvStatus').textContent.includes(t),part);
+    const verify=buffer=>$('#rvFile').setInputFiles({name:'rivals.json',mimeType:'application/json',buffer});
+    async function save(){
+      const wait=page.waitForEvent('download');
+      await click('rvSave');
+      return readFileSync(await (await wait).path());
+    }
+    let original;
+    for(const file of process.argv.slice(2)){
+      await page.goto(pathToFileURL(resolve(file)).href+'#interference');
+      await click('openRivals');
+      assert.equal(await $('#rvCase').inputValue(),'F3');
+      assert.match(await $('#rvExplanation').innerText(),/2 minimal removal sets/);
+      assert.equal(await $('.rvSets tbody tr').count(),4);
+      await $('[data-rival="0"]').click();
+      assert.match(await $('#rvTotals').innerText(),/One quote rescued/);
+      const saved=await save();
+      if(process.env.EXPECTED)assert.deepEqual(saved,readFileSync(resolve(process.env.EXPECTED,'F3.json')));
+      if(original)assert.deepEqual(original,saved);
+      original=saved;
+      for(const width of [320,390,550,768,1024,1366]){
+        await page.setViewportSize({width,height:940});
+        await page.evaluate(()=>window.scrollTo(0,0));
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth),0,'width '+width);
+        if(process.env.SNAPSHOTS&&[390,1366].includes(width))
+          await page.screenshot({path:process.env.SNAPSHOTS+'/rivals-'+width+'.png'});
+      }
+      await $('#rvDeadline').fill('4');
+      assert.equal(await $('#rvSave').isDisabled(),true);
+      await $('#rvEdit button[type=submit]').click();
+      await $('[data-rival="0"]').click();
+      assert.match(await $('#rvTotals').innerText(),/Exactly at deadline/);
+      await $('[data-rival="1"]').click();
+      assert.match(await $('#rvTotals').innerText(),/One quote rescued/);
+      const bad=JSON.parse(saved);
+      bad.report.groups[3].finish++;
+      await verify(Buffer.from(JSON.stringify(bad)));await status('Verification failed');
+      assert.equal(JSON.parse(await save()).input.deadline,4);
+      await verify(saved);await status('Recomputed');
+      assert.deepEqual(await save(),saved);
+      await click('rvAdd');
+      assert.equal(await $('.rvSets tbody tr').count(),8);
+      await $('[data-delete="2"]').click();
+      assert.equal(await $('.rvSets tbody tr').count(),4);
+      await $('[aria-label="Arrival for job 1"]').fill('2');
+      await $('#rvEdit button[type=submit]').click();
+      await status('feed order');
+      assert.equal(await $('#rvSave').isDisabled(),true);
+      await $('#rvCase').selectOption('F1');
+      assert.equal(await $('.rvSets tbody tr').count(),1);
+      for(let n=0;n<10;n++)await click('rvAdd');
+      assert.equal(await $('.rvSets tbody tr').count(),1024);
+      await click('rvAdd');await status('10 rivals');
+      assert.equal(await $('#rvSave').isDisabled(),true);
+      await $('[data-delete="0"]').click();
+      assert.equal(await $('.rvSets tbody tr').count(),1024);
+      await $('#rvCase').selectOption('Audit');
+      assert.match(await $('#rvTotals').innerText(),/Extra delay · 4 ns/);
+      await $('#rvCase').selectOption('F8');
+      assert.match(await $('#rvTotals').innerText(),/Intrinsic/);
+      await click('rvBack');
+      await click('allRemovals');
+      assert.equal(await $('#rvCase').inputValue(),'trace');
+      assert.equal(await $('#rvEdit').isVisible(),false);
+      const replay=await save(),record=JSON.parse(replay);
+      assert.equal(record.scope,'replay');
+      assert.equal(record.binding.stream.length,64);
+      await verify(replay);await status('Recomputed');
+      await $('.rvSets [data-set="0"]').click();
+      await click('rvApply');
+      assert.equal(await $('[data-remove][aria-pressed=true]').count(),0);
+      assert.match(await $('#effect').innerText(),/^0 ns saved/);
+      await click('later');await click('allRemovals');
+      await verify(replay);await status('Verification failed');
+      await $('[data-tab=portfolio]').click();
+      await $('#handoffExample').selectOption('F15');
+      await $('[data-handoff-rival=B]').check();
+      await click('editFixture');
+      assert.equal(await $('#rvCase').inputValue(),'F15');
+      assert.match(await $('#rvTotals').innerText(),/Exactly at deadline/);
+      await page.goto(pathToFileURL(resolve(file)).href+'#calendar');
+      await click('calTimed');
+      await $('[data-rank="0"]').click();
+      await click('rankProfile');
+      await click('allRemovals');
+      const ranked=JSON.parse(await save());
+      assert.equal(ranked.binding.ordinal,3657);
+      assert.equal(ranked.binding.method,'cpu');
+      assert.equal(ranked.binding.calendar.length,64);
+      await $('.rvSets tbody tr').last().locator('button').click();
+      await click('rvApply');
+      assert.match(await $('#effect').innerText(),/5,700 ns saved/);
+      assert.match(await $('#traceSettings').innerText(),/p99 latency/);
+      await click('backCalendar');
+      assert.ok(await $('#timingPanel').isVisible());
+      assert.deepEqual(errors,[]);
+      console.log(file,'editor, overlap, equality, verified exports, replay identity, Handoff and six widths passed offline');
+    }
+  }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

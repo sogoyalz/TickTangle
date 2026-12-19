@@ -39,6 +39,23 @@ struct Trace {
     }
 };
 
+void verify_size_only_label() {
+    Trace trace;
+    trace.baseline();
+    const auto label = [&] {
+        return std::pair{*trace.book.bids().rbegin(), *trace.book.asks().begin()};
+    };
+    const auto initial = label();
+    trace.apply(2, CancelOrder{1, 3});
+    const auto reduced = label();
+    trace.add(3, 3, OrderSide::sell, 110);
+    const auto increased = label();
+    trace.quotes.finish();
+    require(trace.quotes.versions().empty() && initial != reduced && reduced != increased &&
+            reduced.first.second == 7 && increased.second.second == 20,
+            "size labels must change without producing price versions");
+}
+
 void verify_ties_and_size() {
     Trace trace;
     trace.baseline();
@@ -140,6 +157,7 @@ void verify_order_rejection() {
 
 int main() {
     try {
+        verify_size_only_label();
         verify_ties_and_size();
         verify_halt_and_resume();
         verify_episode_boundaries();

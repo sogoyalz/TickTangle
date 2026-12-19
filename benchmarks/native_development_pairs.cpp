@@ -149,6 +149,10 @@ int main() {
                      "failed_job_index,p99_lag_ns,p50_routing_ns,p50_service_ns,p99_total_ns\n";
         run_pairs(false, rng);
         run_pairs(true, rng);
+        std::cout.flush();
+        if (!std::cout) {
+            throw std::runtime_error("could not write development trial rows");
+        }
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;
