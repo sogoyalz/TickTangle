@@ -61,6 +61,17 @@ def corruption(exe):
     wire = b"".join(frames)
     def native(data):
         return subprocess.run([exe, "--prefix"], input=data, capture_output=True)
+    # Long administrative preambles must still permit a first update at the cap.
+    tick = int.from_bytes(frames[3][7:13], "big")
+    filler = frame(b"B", 1, tick, bytes(8))
+    limit = oracle.MAX_FRAMES
+    assert limit >= 310_000
+    boundary = b"".join(frames[:3]) + filler * (limit - 4) + frames[3]
+    assert oracle.read_frames(io.BytesIO(boundary), limit) == boundary
+    at_limit = native(boundary)
+    assert at_limit.returncode == 0
+    assert oracle.compare(boundary, limit, io.BytesIO(at_limit.stdout))["mutations"] == 1
+    assert native(boundary + filler).returncode != 0
     trace = native(wire).stdout
     def compare(stream):
         return oracle.compare(wire, len(frames), io.BytesIO(stream))

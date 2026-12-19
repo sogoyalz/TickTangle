@@ -44,7 +44,7 @@ struct Prefix {
         using namespace ticktangle;
         const auto header = decode_itch_header(body);
         const auto layout = itch_message_layout(header.message_type);
-        if (++ordinal > 300000 || body.size() != layout.body_bytes ||
+        if (++ordinal > 320000 || body.size() != layout.body_bytes ||
             header.timestamp_ns < previous || registry.phase() == SessionPhase::closed ||
             (ordinal == 1 && header.message_type != 'S')) {
             throw std::runtime_error("invalid prefix frame");

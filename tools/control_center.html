@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>TickTangle · Control center</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0a0c11;color:#eef0fa;font:14px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums;color-scheme:dark}
+main{width:min(1160px,94%);margin:auto;padding-bottom:36px}header,.line,.tag,nav{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}header{height:72px;border-bottom:1px solid #292e3a}strong{font-size:19px;letter-spacing:-.7px}strong span{color:#ab91ff}h1{font-size:clamp(25px,4vw,35px);letter-spacing:-1.3px;margin:24px 0 3px}h2{font-size:16px;letter-spacing:-.3px;margin:0}p,small,.dim{color:#a5afc3}p{margin:5px 0 16px}small{font-size:12px}article,.card{background:#131620;border:1px solid #282e3c;border-radius:14px;padding:19px;min-width:0}article{margin:14px 0}.grid,.stats{display:grid;grid-template-columns:1.25fr 1fr;gap:14px}.stats{grid-template-columns:repeat(4,1fr)}.stats b{display:block;font-size:24px;letter-spacing:-.6px;margin-top:3px}
+.tag,button,select{font:600 12px system-ui;color:#bbc5d8;background:#1d2230;border:1px solid #333a4d;border-radius:8px;padding:8px 11px;max-width:100%}button,select{cursor:pointer}button:hover,button[aria-pressed=true]{color:#deceff;border-color:#b093ff;background:#292241}button:focus-visible,select:focus-visible{outline:2px solid #b093ff}.ok{color:#5dddbd}.bad{color:#ff9c9c}.wait{color:#f6c777}.accent{color:#bba6ff}
+.track{height:6px;border-radius:4px;background:#303547;overflow:hidden;margin:8px 0}.track i{height:100%;display:block;background:#a78aff;border-radius:4px}.track i.ok{background:#56d5b1}
+.session{display:grid;grid-template-columns:70px 1fr 88px;align-items:center;gap:14px;padding:10px 0;border-bottom:1px solid #242936}.session:last-child{border:0}.session b{font-size:13px}.session .track{margin:0 0 3px}.session span:last-child{text-align:right;font-size:12px}.session small{display:block;font-size:11px}.side{display:flex;flex-direction:column;gap:14px}.side article{margin:0}.grid{margin:14px 0}.grid>article{margin:0}.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:14px 0}.facts b{display:block;font-size:21px}.facts div{border-left:2px solid #43495c;padding-left:12px}#activity{padding-top:15px}.detail{padding:12px 0;border-top:1px solid #292e3a;overflow-wrap:anywhere}.detail summary{cursor:pointer}.detail summary span{float:right;margin-left:5px}code{font-size:12px;word-break:break-all}.detail p{margin:7px 0}.detail:last-child{padding-bottom:0}nav{justify-content:start;margin:15px 0}#events{max-height:380px;overflow:auto}#sample{margin:14px 0 0;width:100%}footer{color:#98a5bc;font-size:12px}#monitor{margin:5px 0}a{color:#c1afff}
+@media(max-width:780px){.grid{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr}.card,article{padding:14px}.stats b{font-size:20px}.session{gap:7px;grid-template-columns:56px 1fr 76px}.session small{font-size:10px}header{height:auto;padding:16px 0}.line{gap:6px}nav{gap:6px}button{padding:7px 9px}}
+</style></head>
+<body><main><header><strong><span>∿</span> TickTangle</strong><span class="tag">● &nbsp; Local only</span></header>
+<div class="line"><h1>Control center</h1><span id="connection" role="status">Waiting for local status…</span></div>
+<p>December 2025 · Nasdaq TotalView-ITCH 5.0 &nbsp; / &nbsp; <span id="updated"></span></p>
+<section class="stats" id="stats"></section>
+<div class="grid"><article><div class="line"><h2>Session inventory</h2><small>Compressed files</small></div><div id="sessions"></div><small>Verified means gzip and local hashes passed. Held-out sessions stay excluded from replay.</small></article>
+<div class="side"><article><div class="line"><h2>Activity</h2><small id="monitor"></small></div><div id="activity"></div></article>
+<article><div class="line"><h2>Replay results</h2><span id="source" class="accent"></span></div><select id="sample" aria-label="Completed replay"></select><div id="book"></div></article></div></div>
+<article><div class="line"><h2>Attempt history</h2><small>Latest 100 · full journal on disk</small></div>
+<nav id="filters"><button aria-pressed="true">All</button><button>Synthetic</button><button>Historical pilot</button><button>Integrity</button><button>Issues</button></nav><div id="events"></div></article>
+<footer>Private diagnostics · No automatic market replay · Checks restart at the interrupted session. Keep the terminal open while monitoring.</footer>
+</main><script>
+const $=id=>document.getElementById(id),num=n=>Number(n).toLocaleString('en-US'),gb=n=>(n/1e9).toFixed(2)+' GB';
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const box=(k,v)=>'<div class="card"><small>'+k+'</small><b>'+v+'</b></div>';
+const fact=(k,v)=>'<div><small>'+k+'</small><b>'+v+'</b></div>';
+const color=s=>['Failed','Rejected','Duplicate','Size mismatch','Interrupted'].includes(s)?'bad':['Complete','Verified'].includes(s)?'ok':s==='Missing'?'dim':'wait';
+const bar=(x,c)=>'<div class="track"><i class="'+c+'" style="width:'+Math.min(100,x*100)+'%"></i></div>';
+let state,filter='All',chosen='',previous='';
+function historyList(){
+ const opened=new Set(Array.from(document.querySelectorAll('details[open]'),d=>d.id));
+ $('events').innerHTML=state.history.filter(j=>filter==='All'||filter===j.kind||(filter==='Issues'&&color(j.status)==='bad')).map(j=>{
+ const r=j.result||{};
+ return '<details class="detail" id="'+esc(j.id)+'" '+(opened.has(j.id)?'open':'')+'><summary><span class="'+color(j.status)+'">'+esc(j.status)+'</span>'+esc(j.label)+' · '+esc(j.kind)+' <small>'+new Date(j.started).toLocaleString()+'</small></summary><p>'+esc(j.reason||j.stage||j.status)+'</p><code>Attempt '+esc(j.id)+'</code>'+(r.sha256||r.receipt_sha256?'<p><code>'+(r.sha256?'Archive':'Receipt')+' SHA-256 '+esc(r.sha256||r.receipt_sha256)+'</code></p>':'')+'</details>'
+ }).join('')||'<p>No matching attempts</p>';
+}
+function book(){
+ const j=state.history.find(t=>t.id===chosen)||state.last_replay;
+ $('source').textContent=j?.kind||'';
+ if(!j){$('book').textContent='No validated replay yet.';return}
+ const r=j.result;
+ $('book').innerHTML='<div class="facts">'+[['Messages',r.messages],['Book updates',r.jobs],['Instruments',r.symbols],['Eligible quotes',r.eligible],['Intrinsic misses',r.intrinsic],['Recoverable misses',r.recoverable]].map(([k,v])=>fact(k,num(v))).join('')+'</div><small>'+num(r.throughput)+' messages/s including startup and receipt writing · '+num(r.censored)+' censored · 2 workers · 300 ns modeled service'+(j.max_rss?' · '+num(Math.round(j.max_rss/1048576))+' MiB peak sample':'')+'</small>';
+}
+function render(d){
+ const stale=Date.now()-Date.parse(d.updated)>15000;
+ $('connection').textContent=!d.live?'Saved snapshot':stale?'Updates paused':d.active?'Running':'Watching downloads';
+ if(previous===JSON.stringify(d))return;
+ previous=JSON.stringify(d);
+ state=d;
+ $('updated').textContent='Updated '+new Date(d.updated).toLocaleString();
+ const good=d.rows.filter(r=>r.state==='Verified'),bytes=good.reduce((s,r)=>s+r.bytes,0);
+ $('stats').innerHTML=box('Files verified',good.length+' / 8')+box('Development',good.filter(r=>r.role==='Development').length+' / 5')+box('Verified data',gb(bytes))+box('Free on output disk',gb(d.free));
+ $('sessions').innerHTML=d.rows.map(r=>'<div class="session"><div><b>Dec '+r.day.slice(-2)+'</b><small>'+r.role+'</small></div><div>'+bar(r.state==='Checking'&&d.active?.label===r.day?d.active.done/r.expected:r.bytes/r.expected,color(r.state))+'<small>'+gb(r.bytes)+' / '+gb(r.expected)+'</small></div><span class="'+color(r.state)+'">'+esc(r.state)+'</span></div>').join('');
+ const a=d.active, jobs=a?.stage==='Validating jobs';
+ $('monitor').textContent=d.live?(d.watch?'Auto-scan':'Local process'):'Idle';
+ $('activity').innerHTML=a?'<b>'+esc(a.label)+' · '+esc(a.stage||a.kind)+'</b>'+(a.total?bar(a.done/a.total,'')+'<small>'+Math.floor(100*a.done/a.total)+'% · '+(jobs?num(Math.round(a.rate))+' jobs/s':(a.rate/1e6).toFixed(1)+' MB/s')+(a.eta?' · ~'+Math.ceil(a.eta)+'s left in stage':'')+'</small>':'<p>Waiting for stage totals…</p>'):d.live?'Waiting for complete files.':'<p>Start the local monitor to check new files. No market replay starts during a scan.</p>';
+ if(d.live)$('activity').innerHTML+='<div class="facts">'+(d.rss?fact('CPU',num(d.cpu+(a?.worker_cpu||0))+'%')+fact('Memory',gb(d.rss+(a?.worker_rss||0))):fact('Monitor CPU time',num(d.cpu_seconds)+'s')+fact('Monitor peak RSS',num(Math.round(d.peak/1048576))+' MiB'))+'</div>';
+ const valid=d.history.filter(j=>j.kind!=='Integrity'&&j.status==='Complete');
+ if(d.last_replay&&!valid.some(j=>j.id===d.last_replay.id))valid.push(d.last_replay);
+ $('sample').innerHTML=valid.map(j=>'<option value="'+esc(j.id)+'">'+esc(j.label)+' · '+new Date(j.started).toLocaleTimeString()+'</option>').join('');
+ $('sample').hidden=!valid.length;
+ if(valid.some(j=>j.id===chosen))$('sample').value=chosen;
+ book();historyList();
+}
+window.updateCenter=render;
+$('sample').onchange=e=>{chosen=e.target.value;book()};
+$('filters').onclick=e=>{if(e.target.tagName!=='BUTTON')return;filter=e.target.textContent;for(const b of $('filters').children)b.setAttribute('aria-pressed',b===e.target);historyList()};
+function refresh(){const s=document.createElement('script');s.src='status.js?t='+Date.now();s.onload=()=>s.remove();s.onerror=()=>{s.remove();$('connection').textContent='Status unavailable'};document.head.appendChild(s)}
+refresh();setInterval(refresh,2000);
+</script></body></html>

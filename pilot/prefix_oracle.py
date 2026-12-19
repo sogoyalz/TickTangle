@@ -20,7 +20,7 @@ import study
 from receipt import require
 from lock_maps import write_lock
 
-MAX_FRAMES = 300_000
+MAX_FRAMES = 320_000
 MAX_ENTRIES = 1_000_000
 
 

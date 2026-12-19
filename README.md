@@ -4,6 +4,8 @@ When two instruments share a worker, an update to one can delay the other until 
 
 ## Open the replay workspace
 
+The [private control center](tools/CONTROL_CENTER.md) watches local downloads, verifies compressed sessions and shows replay progress, resource samples and previous attempts. On macOS, start it with [WatchDownloads.command](tools/WatchDownloads.command).
+
 Open [the local website](website/index.html) in a browser. Choose a synthetic session, step through ITCH messages, inspect the live book and compare shared and isolated worker queues. Select a recoverable miss to trace the jobs behind the delay. For a single offline HTML file, run `python3 -B website/bundle.py` and open `build/TickTangle.html`. See [the walkthrough and limits](website/README.md) for local imports, exports and verification.
 
 For a private local CI run, use `python3 -B tools/private_ci.py run build/local-check` in a [prepared environment](tools/WORKSPACE.md#start-a-fresh-build). This builds with two compiler families, runs the synthetic checks, and writes a standalone app, JUnit results and a verifiable receipt to a fresh directory. See the [CI guide](tools/WORKSPACE.md#local-synthetic-ci) for replaying the checks against an earlier product.
