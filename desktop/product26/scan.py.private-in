@@ -1,0 +1,41 @@
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import hashlib,json,os,subprocess,csv
+os.umask(0o077)
+root=Path(__file__).resolve().parent
+os.chdir(root)
+sources=json.load(open('sources.json'))
+rows=list(csv.DictReader(open('sessions.tsv'),delimiter='\t'))
+def digest(p):
+ h=hashlib.sha256()
+ with open(p,'rb') as f:
+  for b in iter(lambda:f.read(2**20),b''):h.update(b)
+ return h.hexdigest()
+def scan(row):
+ day=row['date'][-2:]
+ source=sources[day]
+ path=Path.home()/'Downloads'/source['file']
+ if path.is_symlink() or path.name!=f'S12{day}25-v50.txt.gz':raise ValueError('source')
+ dest=root/day
+ if (dest/'manifest.json').is_file():raise ValueError('already indexed')
+ dest.mkdir()
+ exe=root/('tier' if day=='17' else 'extract')
+ pin=digest(exe)
+ stamp=path.stat()
+ print(day,'checking',flush=True)
+ if digest(path)!=source['sha256']:raise ValueError('digest')
+ print(day,'extracting',flush=True)
+ with path.open('rb') as src,(dest/'scan.log').open('xb') as log:
+  subprocess.run([exe,row['frames'],row['jobs']],stdin=src,cwd=dest,stderr=log,check=True)
+  if src.tell()!=stamp.st_size or os.fstat(src.fileno()).st_ctime_ns!=stamp.st_ctime_ns or path.stat().st_ino!=stamp.st_ino:raise ValueError('source changed')
+ lines=(dest/'scan.log').read_text().splitlines()
+ if [x for x in lines if x.startswith('tier ')]!=(['tier @@VALUE_00@@ 2 1','tier @@VALUE_01@@ 2 1'] if day=='17' else []):raise ValueError('tier')
+ if digest(exe)!=pin:raise ValueError('binary')
+ prior=root.parent/'product25'/day
+ if digest(dest/'activity.tsv')!=json.load(open(prior/'manifest.json'))['files']['activity.tsv']:raise ValueError('minute totals')
+ if lines[-1]!=(prior/'scan.log').read_text().splitlines()[-1]:raise ValueError('session inventory')
+ meta=dict(bytes=(dest/'blocks.bin').stat().st_size,row=row,binary=pin,source=source['sha256'],files={n:digest(dest/n) for n in ('blocks.tsv','activity.tsv','scan.log')})
+ (dest/'manifest.json').write_text(json.dumps(meta,indent=2))
+ print(day,'complete',flush=True)
+import sys
+with ThreadPoolExecutor(4) as pool:list(pool.map(scan,[r for r in rows if r['date'][-2:] in sys.argv[1:]]))

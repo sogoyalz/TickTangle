@@ -1,0 +1,9 @@
+from fit import *
+p=o/'paired'
+m={s:int(w) for s,w in (line.split() for line in (o/'swap.tsv').read_text().splitlines())}
+cpu={s:int(a) for s,a,b in (line.split() for line in (o/'maps.tsv').read_text().splitlines())}
+check(cpu.keys()==m.keys() and set(m.values())=={0,1})
+check(sum(m[s]!=cpu[s] for s in m)==@@VALUE_10@@)
+with (p/'maps.tsv').open('x') as f:
+ for s in sorted(m):f.write(f'{s}\t{cpu[s]}\t{m[s]}\n')
+with (p/'freeze.json').open('x') as f:json.dump(dict(files={n:sha(p/n) for n in ['maps.tsv','plan.txt','run.py','../swap.py','../fit.py','../swap.json','../freeze.json']}),f,indent=2)

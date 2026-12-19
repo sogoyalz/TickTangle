@@ -1,0 +1,141 @@
+"""Read pinned local instrument indexes. No archive or market network access."""
+import base64,csv,hashlib,io,json,os,re,subprocess
+from pathlib import Path
+from functools import lru_cache
+if not __debug__:raise RuntimeError('Validation required')
+os.umask(0o077)
+root=Path(__file__).resolve().parent
+prior=root.parent/'product25'
+rows={r['date'][-2:]:r for r in csv.DictReader((root/'sessions.tsv').read_text().splitlines(),delimiter='\t')}
+sources=json.loads((root/'sources.json').read_text())
+def digest(path):return hashlib.sha256(path.read_bytes()).hexdigest()
+def check(ok):
+ if not ok:raise ValueError('Archive index verification failed')
+def validate(d):
+ check(d in rows)
+ o=root/d
+ meta=json.loads((o/'manifest.json').read_text())
+ row=rows[d]
+ check(meta['row']==row and meta['source']==sources[d]['sha256'])
+ check(meta['binary']==digest(root/('tier' if d=='17' else 'extract')))
+ check(set(meta['files'])=={'activity.tsv','scan.log','blocks.tsv'})
+ for name,h in meta['files'].items():check(digest(o/name)==h)
+ check(meta['bytes']==(o/'blocks.bin').stat().st_size)
+ ref=json.loads((prior/d/'manifest.json').read_text())
+ check(meta['source']==ref['source'] and ref['files']['activity.tsv']==meta['files']['activity.tsv'])
+ log=(o/'scan.log').read_text().splitlines()
+ check([l for l in log if l.startswith('tier ')]==(['tier @@VALUE_00@@ 2 1','tier @@VALUE_01@@ 2 1'] if d=='17' else []))
+ check(log[-1]==(prior/d/'scan.log').read_text().splitlines()[-1])
+ tag,n,j,a,b=log[-1].split()
+ check((tag,n,j)==('validated',row['frames'],row['jobs']))
+ return max(int(a),34200*10**9),min(int(b),57600*10**9)
+def prepare(d):
+ o=root/d
+ start,end=validate(d)
+ stocks={}
+ locs={}
+ prev={}
+ offset=0
+ with (o/'blocks.tsv').open('rb') as f:
+  for raw in f:
+   loc,name,rest=raw.decode('ascii').rstrip().split('\t',2)
+   off,length,plain,t,u,sha=rest.split()
+   check(re.fullmatch('[A-Z0-9][A-Z0-9.=^+/$#*-]{0,7}',name) and re.fullmatch('[0-9a-f]{64}',sha))
+   check(int(off)==offset and 0<int(length)<=65536 and 0<int(plain)<=32864)
+   check(prev.get(loc,0)<=int(t)<=int(u)<end)
+   check(0<int(loc)<65536 and locs.setdefault(loc,name)==name)
+   prev[loc]=int(u)
+   offset+=int(length)
+   record=stocks.setdefault(name,[loc,[]])
+   check(record[0]==loc)
+   record[1].append(rest.encode()+b'\n')
+ check(offset==(o/'blocks.bin').stat().st_size)
+ with (o/'activity.tsv').open() as f:directory=[line.split('\t',1)[0] for line in f]
+ check(len(set(directory))==len(directory)==int(rows[d]['symbols']) and stocks.keys()<=set(directory))
+ catalog={}
+ pos=0
+ with (o/'ranges.tmp').open('xb') as f:
+  for sym in sorted(directory):
+   if sym not in stocks:
+    catalog[sym]=None
+    continue
+   loc,entries=stocks[sym]
+   buf=b''.join(entries)
+   f.write(buf)
+   catalog[sym]=[int(loc),pos,len(buf),hashlib.sha256(buf).hexdigest()]
+   pos+=len(buf)
+ (o/'ranges.tmp').replace(o/'ranges')
+ payload=dict(symbols=catalog,begin=start,end=end,pin=digest(o/'manifest.json'))
+ (o/'catalog.tmp').write_text(json.dumps(payload,separators=(',',':')))
+ (o/'catalog.tmp').replace(o/'catalog.json')
+ print(d,len(directory),'symbols',offset,'bytes',flush=True)
+@lru_cache(maxsize=8)
+def catalog(d):
+ check(d in rows)
+ o=root/d
+ rec=json.loads((o/'catalog.json').read_bytes())
+ check(rec['pin']==digest(o/'manifest.json'))
+ if (root/'pins.json').exists():
+  check(json.loads((root/'pins.json').read_text())[d]==digest(o/'catalog.json'))
+ return rec
+def arguments(d,symbols,begin,end):
+ meta=catalog(d)
+ if not (1<=len(symbols)<=3 and all(isinstance(s,str) for s in symbols) and len(set(symbols))==len(symbols)):raise ValueError('Choose one to three different instruments.')
+ if not (type(begin)==type(end)==int and 34200*10**9<=begin<end<=57600*10**9 and end-begin<=60*10**9):raise ValueError('Select up to 60 seconds during regular hours.')
+ start=max(begin,meta['begin'])
+ stop=min(end,meta['end'])
+ if start>=stop:raise ValueError('Outside the exchange session.')
+ data=[str(len(symbols)).encode()+b'\n']
+ with (root/d/'ranges').open('rb') as f:
+  for s in symbols:
+   if s not in meta['symbols']:raise ValueError('Instrument absent from the selected date.')
+   rec=meta['symbols'][s]
+   if not rec:raise ValueError('No indexed records for this instrument.')
+   loc,off,n,h=rec
+   f.seek(off);buf=f.read(n)
+   check(hashlib.sha256(buf).hexdigest()==h)
+   data.extend([f"{loc} {s} {buf.count(bytes([10]))}\n".encode(),buf])
+ return start,stop,b''.join(data)
+def decode(buf,symbols,start,stop):
+ f=io.BytesIO(buf)
+ def snap():
+  result=[]
+  for _ in symbols:
+   loc,name,state,halt,count=f.readline().decode().split()
+   check(0<=int(count)<=1000000)
+   orders=[]
+   for _ in range(int(count)):
+    ident,side,q,price=f.readline().decode().split()
+    orders.append([ident,side,int(q),int(price)])
+   result.append(dict(loc=int(loc),name=name,state=state,halt=halt,orders=orders))
+  check(set(symbols)=={s['name'] for s in result})
+  return result
+ initial=snap();terminal=snap()
+ n=int(f.readline())
+ check(0<n<=30000)
+ seq=[];frames=bytearray()
+ for i in range(n):
+  ordinal=int(f.readline())
+  size=f.read(2);body=f.read(int.from_bytes(size,'big'))
+  check(11<=len(body)==int.from_bytes(size,'big') and (not seq or ordinal>seq[-1]))
+  check(start<=int.from_bytes(body[5:11],'big')<stop)
+  seq.append(ordinal);frames.extend(size);frames.extend(body)
+ check(not f.read())
+ return dict(begin=start,end=stop,ordinals=seq,initial=initial,terminal=terminal,raw=base64.b64encode(frames).decode())
+def query(d,symbols,begin,end,after=0):
+ check(type(after) is int and 0<=after<=int(rows[d]["frames"]))
+ start,stop,request=arguments(d,symbols,begin,end)
+ p=subprocess.run([root/'query',root/d/'blocks.bin',str(start),str(stop),str(after)],input=request,capture_output=True,timeout=90)
+ if p.returncode==3:raise ValueError('No displayed order updates in this interval. Try the busiest minute or another symbol.')
+ check(p.returncode==0)
+ payload=p.stdout
+ if after:
+  stamp,_,payload=payload.partition(b'\n')
+  check(start<=int(stamp)<stop)
+  start=int(stamp)
+ clip=decode(payload,symbols,start,stop)
+ check(clip['ordinals'][0]>after)
+ return clip
+if __name__=='__main__':
+ import sys
+ for d in sys.argv[1:]:prepare(d)

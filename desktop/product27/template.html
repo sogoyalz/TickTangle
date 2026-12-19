@@ -1,0 +1,34 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-PIN_VALUE'; connect-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Compare books · TickTangle</title>
+<style>
+*{box-sizing:border-box}body{color-scheme:dark;background:#0b0d13;color:#eff2fb;font:14px system-ui;font-variant-numeric:tabular-nums;max-width:1350px;margin:auto;padding:0 3% 40px}
+nav,.row,form{display:flex;gap:10px;align-items:center;flex-wrap:wrap}nav{padding:20px 0;border-bottom:1px solid #303448}nav b{margin-right:auto;font-size:19px}a{color:#bcadff;text-decoration:none}h1{letter-spacing:-1px;font-size:30px;margin-bottom:4px}h2{margin:0;font-size:19px}
+p,label,small,th{color:#a9b2c9;font-weight:400;line-height:1.55}p{margin:6px 0 14px}
+section,article,form{background:#151923;border:1px solid #292e3e;padding:16px;border-radius:14px;margin-bottom:12px}
+form{align-items:end}label{display:grid;gap:5px;font-size:12px;flex:1;min-width:100px}
+button,input,select{font:inherit;font-size:14px;min-height:42px;background:#212637;color:white;border:1px solid #383e54;border-radius:7px;padding:7px 10px;min-width:0}
+button,select,input[type=range]{cursor:pointer}button:hover{border-color:#baadff}button:disabled{opacity:.45;cursor:default}#load,#play{background:#7255de}#seek{width:100%;accent-color:#ab93ff;padding:0}
+#books{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}article{min-width:0}#clock{font:600 18px monospace;margin-right:auto}#status{color:#d6caff}#warning{color:#ffc583}
+table{width:100%;border-collapse:collapse;text-align:right}th,td{width:25%;padding:7px 5px;border-bottom:1px solid #242b39}td:nth-child(2){color:#54e2bb}td:nth-child(3){color:#ff8b9e}td:nth-child(3),th:nth-child(3){text-align:left;border-left:1px solid #33394f}
+td:first-child,th:first-child{text-align:left}article strong{font-size:17px}article .row{justify-content:space-between}#diff{margin:10px 0 0;color:#bfc5dc}#diff b{color:white}
+@media(max-width:840px){#books{grid-template-columns:1fr;gap:0}#clock{width:100%}}
+@media(max-width:480px){section,article,form{padding:10px}form label{min-width:42%}button{min-height:44px}td,th{padding:7px 2px;font-size:11px}nav b{width:100%}input,select{font-size:16px}}
+</style></head><body>
+<nav><b>TickTangle</b><a href="index.html">Session explorer</a><a href="replay.html">Indexed replay</a><small>Private · Local only</small></nav>
+<h1>Compare order books</h1>
+<p>Choose two instruments or the same ticker on different dates. Both books follow one Eastern time clock.</p>
+<form id="pair">
+<label>A · December 2025<select id="dayA"></select></label><label>Symbol A<input id="symA" value="AAPL" maxlength="8" list="listA" required></label><datalist id="listA"></datalist>
+<label>B · December 2025<select id="dayB"></select></label><label>Symbol B<input id="symB" value="MSFT" maxlength="8" list="listB" required></label><datalist id="listB"></datalist>
+<label>Start ET<input id="time" type="time" step="1" value="11:13:07" min="09:30:00" max="15:59:59" required></label>
+<label>Window<select id="length"><option value="1">1 second</option><option value="5" selected>5 seconds</option><option value="10">10 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select></label>
+<button id="load">Compare</button><button type="button" id="cancel" hidden>Cancel</button></form>
+<p id="status" role="status">Select Compare to load both books.</p><p id="warning"></p>
+<div id="workspace" hidden>
+<section><div class="row"><output id="clock"></output><button id="start">Reset</button><button id="prev">Previous</button><button id="play">Play</button><button id="next">Next</button><select id="speed" aria-label="Speed"><option>0.1×</option><option>0.5×</option><option selected>1×</option><option>2×</option><option>5×</option></select><button id="swap">Swap sides</button><button id="save">Save depth CSV</button></div>
+<input id="seek" aria-label="Shared time" type="range" min="0" max="100000" value="0">
+<div id="range"></div><p id="diff"></p></section>
+<div id="books"><article id="bookA"></article><article id="bookB"></article></div>
+<p>Previous and Next move one distinct timestamp across both feeds. Updates tied at that instant appear together. Bars share a quantity scale. Depth imbalance is (bid shares − ask shares) / total shares across the ten best levels per side. Spread differences are in basis points of each midpoint. A stale or halted book may still show resting orders.</p></div>
+<script>SCRIPT_BODY</script></body></html>

@@ -1,0 +1,44 @@
+const $=id=>document.getElementById(id),num=n=>n==null?'—':n.toLocaleString('en-US');
+const {metrics:m,forecast:f,training,records}=study;
+const pct=v=>(100*v).toFixed(3)+'%';
+const net=r=>r[8]-r[9],tone=n=>n>0?'up':n<0?'down':'';
+const sum=(a,fn)=>a.reduce((s,x)=>s+fn(x),0);
+for(const [name,n] of [['Eligible versions',m.eligible],['CPU misses',m.control],['Swap misses',m.candidate],['Net rescued',m.net]]){
+ const box=document.createElement('div');box.className='tile';
+ box.innerHTML=name+'<strong class="'+(name==='Net rescued'?tone(n):'')+'">'+num(n)+'</strong>';
+ $('cards').append(box);
+}
+$('outcome').textContent=num(m.rescues)+' rescued · '+num(m.harms)+' harmed · '+num(m.both)+' missed by both · '+(10000*m.net/m.eligible).toFixed(5)+' net per 10,000 eligible versions';
+for(const [i,n] of [m.rescues,m.harms].entries())$('bar').children[i].style.width=pct(n/Math.max(1,m.rescues+m.harms));
+$('decision').textContent=(m.net>0?'Fewer misses on this day.':m.net<0?'More misses on this day.':'No net change.')+' CPU remains the default. No candidate promoted.';
+$('train').textContent='8–11 December · @@VALUE_17@@ A separate search exchanged @@VALUE_12@@ pairs and reduced the combined training objective by '+pct(1-sum(training,x=>x.loss[1])/sum(training,x=>x.loss[0]))+'.';
+function row(target,items){
+ const tr=document.createElement('tr');
+ for(const value of items)tr.insertCell().textContent=value;
+ $(target).append(tr);return tr;
+}
+for(const x of training)row('training',[x.day+' Dec',...x.loads.map(([a,b])=>num(Math.abs(a-b))),pct(1-x.loss[1]/x.loss[0])]);
+$('forecast').textContent='12 December · '+num(f.predicted)+' predicted updates · '+num(f.actual)+' actual · Absolute error summed across symbols was '+pct(f.wape)+' of actual volume.';
+let page=0,filtered=[];
+function render(){
+ const q=$('search').value.toUpperCase().trim(),filter=$('filter').selectedIndex,sort=$('sort').selectedIndex;
+ filtered=records.filter(r=>r[0].startsWith(q)&&[true,r[1]!==r[2],net(r)<0,net(r)>0,r[1]==null][filter]);
+ const key=r=>[Math.abs(net(r)),Math.abs(r[5]),r[4],0][sort];
+ filtered.sort((a,b)=>key(b)-key(a)||a[0].localeCompare(b[0]));
+ $('total').textContent=num(filtered.length)+' symbols · '+num(sum(filtered,r=>r[6]||0))+' eligible · '+num(sum(filtered,net))+' net rescued';
+ $('rows').replaceChildren();
+ for(const r of filtered.slice(page*20,page*20+20)){
+  const [s,a,b,p,n,e,k,i,x,y,z]=r;
+  row('rows',[s,a==null?'Fallback':a+' → '+b,...[p,n,k,i,x,k==null?null:i-y,k==null?null:x-y,k==null?null:net(r)].map(num)]).lastChild.className=tone(net(r));
+ }
+ $('page').textContent=filtered.length?(page+1)+' / '+Math.ceil(filtered.length/20):'No matches';
+ $('prev').disabled=!page;$('next').disabled=(page+1)*20>=filtered.length;$('save').disabled=!filtered.length;
+}
+for(const id of ['filter','sort','search'])$(id).oninput=()=>{page=0;render()};
+$('prev').onclick=()=>{page--;render()};$('next').onclick=()=>{page++;render()};
+$('save').onclick=()=>{
+ const csv=['symbol,cpu_worker,swap_worker,forecast,actual,error,eligible,intrinsic,cpu_misses,swap_misses,both,censored,rescues,harms,net'];
+ for(const r of filtered)csv.push([...r,...(r[6]==null?[null,null,null]:[r[8]-r[10],r[9]-r[10],net(r)])].join(','));
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv.join('\n')+'\n'],{type:'text/csv'}));a.download='development-2025-12-12.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+};
+render();

@@ -1,0 +1,15 @@
+#ix{padding:16px 18px;margin-top:16px}
+#ix .ixHead,#ixTools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#ix .ixHead{justify-content:space-between;font-size:16px}
+#ixBack{color:var(--accent);font-size:13px}
+#ixForm{display:grid;grid-template-columns:1fr 1fr 1.7fr 1.35fr .85fr auto;gap:10px;align-items:end;margin:14px 0 10px}
+#ix label{color:var(--sub);font-size:12px;display:grid;gap:5px;min-width:0}
+#ix input,#ix select{color:var(--text);border-radius:7px;border:1px solid #33394c;background:#191d27;min-width:0;height:42px;width:100%;padding:0 8px;font-size:14px;color-scheme:dark}
+#ix input:focus-visible,#ix select:focus-visible{outline:2px solid var(--accent)}
+#ixForm button{height:42px}
+#ix small,#ixActivity{color:var(--sub);font-size:12px;line-height:1.55}
+#ix p{margin:7px 0;line-height:1.45;overflow-wrap:anywhere}
+#ixStatus{color:var(--accent)}#ixStatus[data-error=true],#ixAmended{color:#ffbf78}
+#ixActive{color:var(--up)}
+@media(max-width:1050px){#ixForm{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:660px){#ixForm{grid-template-columns:repeat(2,minmax(0,1fr))}#ix{padding:12px}#ix input,#ix select{font-size:16px;height:44px}#ix button{min-height:44px}#ixTools button{padding:0 8px;font-size:12px}}

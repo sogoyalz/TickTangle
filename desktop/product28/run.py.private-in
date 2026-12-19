@@ -1,0 +1,41 @@
+from fit import *
+import sys,subprocess,os
+def encode(x):return json.dumps(x,indent=2).encode()
+def save(name,data):
+    with (o/name).open("xb") as f:f.write(data)
+pin=sys.argv[1]
+def verify():
+    check(sha(old/'pair2')=='@@VALUE_02@@')
+    check(sha(old/'sources.json')=='@@VALUE_03@@')
+    check(pin==sha(o/'freeze.json'))
+    meta=json.loads((o/'freeze.json').read_text())
+    for k,v in meta['files'].items():check(sha(o/k)==v)
+verify()
+spec=json.loads((old/'sources.json').read_text())['12']
+path=Path.home()/'Downloads'/spec['file']
+check(path.name=='S121225-v50.txt.gz' and not path.is_symlink())
+ledger=o/'day12.tsv'
+with path.open('rb') as f,(o/'day12.log').open('xb') as log:
+    stat=os.fstat(f.fileno())
+    h=hashlib.sha256()
+    for b in iter(lambda:f.read(1048576),b''):h.update(b)
+    check(h.hexdigest()==spec['sha256'])
+    f.seek(0)
+    data=subprocess.check_output([old/'pair2',o/'maps.tsv',ledger],stdin=f,stderr=log)
+    check(stat.st_ctime_ns==os.fstat(f.fileno()).st_ctime_ns and f.tell()==stat.st_size)
+save('day12.raw',data)
+verify()
+r={k:int(v) for k,v in (l.split() for l in data.decode().splitlines())}
+rows={}
+for line in ledger.read_text().splitlines():
+    s,*v=line.split('\t')
+    n,i,x,y,b,z=map(int,v)
+    check(s and s not in rows and min(n,i,x,y,b,z)>=0 and min(x,y)>=b and i+x+y-b<=n)
+    rows[s]=[n,i,x,y,b,z]
+check(list(map(sum,zip(*rows.values())))==[r[k] for k in ['eligible','intrinsic','control','candidate','both','censored']])
+check(r['frames']==@@VALUE_04@@ and len(rows)==@@VALUE_05@@ and r['jobs']==@@VALUE_06@@==r['hash0']+r['hash1']==r['cpu0']+r['cpu1'])
+check(r['control']==r['rescues']+r['both'] and r['candidate']==r['harms']+r['both'] and r['eligible']+r['censored']==r['versions'])
+r['net']=r['rescues']-r['harms']
+r['rate']=10000*r['net']/r['eligible']
+save('day12.json',encode(dict(metrics=r,ledger=sha(ledger),training=pin,scope='development_only',arms=['CPU','guarded'],source=spec['sha256'])))
+print(r)

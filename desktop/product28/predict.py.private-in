@@ -1,0 +1,29 @@
+from fit import *
+import csv
+def prediction():
+ hist=defaultdict(lambda:[0]*4)
+ for i,d in enumerate(days):
+  for line in (old/(d+'.tsv')).read_text().splitlines():
+   k,s,n=line.split()
+   if k=='T':hist[s][i]=int(n)
+ return {s:sum(v)/4 for s,v in hist.items()}
+def evaluate(forecast,actual):
+ names=sorted(set(forecast)|set(actual))
+ records=[(s,forecast.get(s,0),actual.get(s,0),actual.get(s,0)-forecast.get(s,0)) for s in names]
+ err=sum(abs(r[3]) for r in records)
+ count=sum(actual.values())
+ return records,dict(predicted=sum(forecast.values()),actual=count,mae=err/len(records),wape=err/count if count else None,unseen=len(actual.keys()-forecast.keys()),missing=len(forecast.keys()-actual.keys()))
+if __name__=='__main__':
+ f=prediction()
+ check(sum(f.values())*4==@@VALUE_09@@)
+ folder=o.parent/'phase6'
+ check(sha(folder/'lock.json')=='@@VALUE_16@@')
+ p=folder/'12.tsv'
+ check(sha(p)==json.loads((folder/'lock.json').read_text())['days']['2025-12-12']['counts_sha256'])
+ actual={s:int(n) for s,n in (line.split() for line in p.read_text().splitlines())}
+ check(sum(actual.values())==@@VALUE_06@@ and len(actual)==@@VALUE_05@@)
+ records,stats=evaluate(f,actual)
+ with (o/'forecast.csv').open('w') as file:
+  w=csv.writer(file);w.writerow(['symbol','mean_08_11','actual_12','actual_minus_forecast']);w.writerows(records)
+ (o/'forecast.json').write_text(json.dumps(stats,indent=2))
+ print(stats)

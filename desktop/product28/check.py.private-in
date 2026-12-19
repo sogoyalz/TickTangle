@@ -1,0 +1,68 @@
+from fit import *
+from predict import evaluate
+import csv
+def training():
+ check(cost(333,333)==0 and cost(334,1)==40000)
+ check(evaluate({'X':10},{'X':8,'Y':2})[1]['wape']==.4)
+ check(evaluate({'X':10},{})[1]['wape']==None)
+ cpu={'A':0,'B':0,'C':1,'D':1}
+ volumes=[Counter(A=1,B=9999,C=1,D=9999)]*4
+ example={(i,0):{'A':1,'B':333} for i in range(4)}
+ # Large idle training volume keeps the single change within balance limits.
+ volumes=[Counter(A=1,B=9999,C=1,D=9999) for _ in range(4)]
+ result,h=optimize(cpu,volumes,example)
+ check(result['A']==1 and len(h)==1 and h[0][-1]==-160000)
+ example[(1,0)]={'A':1,'D':333}
+ check(optimize(cpu,volumes,example)[0]==cpu)
+ text,stats=train()
+ check(text==(o/'maps.tsv').read_text() and not stats['history'])
+ rows=[l.split() for l in (o/'paired/maps.tsv').read_text().splitlines()]
+ before={s:int(x) for s,x,y in rows};after={s:int(y) for s,x,y in rows}
+ check(len(rows)==len(before) and all(before[s]==int(w) for s,w,_ in (l.split() for l in text.splitlines())))
+ changes=json.loads((o/'swap.json').read_text())
+ moving=before.copy();used=set()
+ for a,b,gain in changes['history']:
+  check(a not in used and b not in used and gain<0 and moving[a]!=moving[b])
+  moving[a],moving[b]=moving[b],moving[a];used.update([a,b])
+ check(moving==after and len(used)==@@VALUE_10@@)
+ report=[]
+ for i,d in enumerate(days):
+  loads=[[0,0],[0,0]];buckets=defaultdict(lambda:[[0,0],[0,0]])
+  for line in (old/(d+'.tsv')).read_text().splitlines():
+   t,s,n=line.split()
+   a=loads if t=='T' else buckets[t]
+   a[0][before[s]]+=int(n);a[1][after[s]]+=int(n)
+  objectives=[sum(max(0,n*300-100000)**2 for cells in buckets.values() for n in cells[j]) for j in [0,1]]
+  check(objectives[0]==stats['cpu'][d]['objective'] and objectives[1]==changes['objectives'][i] and objectives[1]<objectives[0])
+  g=[abs(a-b) for a,b in loads]
+  check(g[1]<=max(g[0],sum(loads[0])//200))
+  report.append(dict(day=d,loads=loads,loss=objectives))
+ check(abs(sum(r['loads'][1][0]-r['loads'][1][1] for r in report))<=@@VALUE_11@@)
+ check(sum(b-a for a,b in (r['loss'] for r in report))==sum(g for _,_,g in changes['history']))
+ (o/'training.json').write_text(json.dumps(report,indent=2))
+ print('Hand costs, adverse day rejection, forecast boundaries, CPU reproduction, @@VALUE_12@@ disjoint swaps, daily objectives and workload limits passed')
+def verify(path):
+ pin=(path/'freeze.pin').read_text().split()[0]
+ check(pin==sha(path/'freeze.json'))
+ for name,h in json.loads((path/'freeze.json').read_text())['files'].items():check(sha(path/name)==h)
+ doc=json.loads((path/'day12.json').read_text())
+ check(doc['training']==pin and doc['ledger']==sha(path/'day12.tsv'))
+ m=doc['metrics']
+ def read(p):
+  fields=[line.split() for line in (p/'day12.tsv').read_text().splitlines()]
+  r={s:list(map(int,v)) for s,*v in fields}
+  check(len(r)==len(fields)==@@VALUE_05@@)
+  return r
+ r,ref=read(path),read(old)
+ check(r.keys()==ref.keys())
+ for s,(n,i,x,y,b,z) in r.items():
+  check([n,i,x,z]==ref[s][:3]+ref[s][-1:] and 0<=b<=min(x,y) and i+x+y-b<=n)
+  if path==o:check(x==y==b)
+ for j,key in enumerate(['eligible','intrinsic','control','candidate','both','censored']):check(sum(v[j] for v in r.values())==m[key])
+ check(m['control']==@@VALUE_13@@ and m['eligible']==@@VALUE_14@@ and m['net']==m['control']-m['candidate']==m['rescues']-m['harms'])
+ print(path.name,'all @@VALUE_05@@ exposure, intrinsic, control and censor counts reconciled',m['net'])
+ return r,m
+if __name__=='__main__':
+ training()
+ if (o/'day12.json').exists():verify(o)
+ if (o/'paired/day12.json').exists():verify(o/'paired')

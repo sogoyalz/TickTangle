@@ -1,0 +1,17 @@
+<section id="ix" class="panel">
+<div class="ixHead"><strong>Indexed replay</strong><a href="index.html" id="ixBack">Session explorer ↗</a></div>
+<form id="ixForm">
+<label>December 2025<select id="ixDay"></select></label>
+<label>Instrument<input id="ixName" maxlength="8" autocomplete="off" required list="ixNames"></label>
+<datalist id="ixNames"></datalist>
+<label>Also include<input id="ixOthers" maxlength="20" placeholder="Up to 2, comma separated" autocomplete="off"></label>
+<label>Start · ET<input type="time" step="1" min="09:30:00" max="15:59:59" id="ixTime" required></label>
+<label>Window<select id="ixLength"><option>1</option><option>5</option><option>10</option><option selected>30</option><option>60</option></select></label>
+<button class="primary" id="ixLoad">Load replay</button>
+</form>
+<div id="ixTools"><button id="ixEarlier">← Earlier</button><button id="ixLater">Later →</button><button id="ixPeak">Busiest minute</button><button id="ixContinue" hidden>Continue after 30,000 →</button><button id="ixStop" hidden>Cancel</button><span id="ixActivity"></span></div>
+<p id="ixAmended" hidden>December 17 · Amended replay only. Two pre-open directory tier corrections. Excluded from the original evaluation.</p>
+<p role="status" id="ixStatus"></p>
+<p id="ixActive"></p>
+<small>Up to 30,000 messages per request. Resting orders include earlier activity. Simulated queues start empty and include only the selected symbols. Changing the window clears bookmarks. Keep files private.</small>
+</section>

@@ -1,0 +1,34 @@
+from common import *
+import common,tempfile,shutil
+from unittest.mock import patch
+with tempfile.TemporaryDirectory(dir=root) as tmp:
+ copy=Path(tmp)
+ shutil.copytree(root/'09',copy/'09')
+ shutil.copyfile(root/'extract',copy/'extract')
+ with patch.object(common,'root',copy):
+  o=validate('09')
+  manifest=o/'manifest.json'
+  original=json.loads(manifest.read_text())
+  def reject(label):
+   try:validate('09')
+   except AssertionError:print('rejected',label)
+   else:raise AssertionError(label)
+  for k,wrong in [('source',sources['08']['sha256']),('row',rows['08']),('binary','0'*64),('files',{})]:
+   manifest.write_text(json.dumps({**original,k:wrong}))
+   reject(k)
+  manifest.write_text(json.dumps(original))
+  for name in original['files']:
+   path=o/name
+   with path.open('ab') as f:
+    size=f.tell()
+    f.write(b'bad')
+   reject(name)
+   with path.open('r+b') as f:f.truncate(size)
+  log=o/'scan.log'
+  initial=log.read_text()
+  for case,content in [('tier on another date','tier @@VALUE_00@@ 2 1\n'+initial),('wrong volume',initial.replace(rows['09']['frames'],'1'))]:
+   log.write_text(content)
+   manifest.write_text(json.dumps({**original,'files':{**original['files'],'scan.log':pin(log)}}))
+   reject(case)
+validate('09')
+print('Original retained')

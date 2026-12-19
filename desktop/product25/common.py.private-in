@@ -1,0 +1,27 @@
+from pathlib import Path
+import csv,sys,hashlib,json,os
+if not __debug__:raise RuntimeError('Enable validation')
+os.umask(0o077)
+root=Path(__file__).resolve().parent
+site=root.parents[1]/'website'
+sys.path.insert(0,str(site))
+from bundle import bundle,publish
+rows={r['date'][-2:]:r for r in csv.DictReader((root/'sessions.tsv').read_text().splitlines(),delimiter='\t')}
+assert list(rows)==['08','09','10','11','12','16','17','18']
+sources=json.loads((root/'sources.json').read_text())
+assert len({sources[d]['sha256'] for d in rows})==8
+def pin(path):return hashlib.sha256(path.read_bytes()).hexdigest()
+def validate(d):
+ row=rows[d]
+ o=root/d
+ meta=json.loads((o/'manifest.json').read_bytes())
+ assert meta['row']==row and row['date']=='2025-12-'+d
+ assert meta['source']==sources[d]['sha256'] and sources[d]['file']==f'S12{d}25-v50.txt.gz'
+ assert meta['binary']==pin(root/('tier' if d=='17' else 'extract'))
+ assert set(meta['files'])==set('clips.bin index.tsv minutes.tsv books.tsv scan.log activity.tsv'.split())
+ for name,h in meta['files'].items():assert pin(o/name)==h,name
+ log=(o/'scan.log').read_text().splitlines()
+ assert [l for l in log if l.startswith('tier ')]==(['tier @@VALUE_00@@ 2 1','tier @@VALUE_01@@ 2 1'] if d=='17' else [])
+ label,n,j,a,b=log[-1].split()
+ assert (label,n,j)==('validated',row['frames'],row['jobs']) and 0<int(a)<int(b)
+ return o

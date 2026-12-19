@@ -15,7 +15,7 @@ globalThis.TTMarket=({$,go,money,num,time,download,show})=>{
   panel.className='page';
   panel.hidden=true;
   panel.innerHTML=`
-  <div class="md-line"><div><b>Nasdaq · 12 Dec 2025</b><p>Regular hours · 09:30 – 16:00 ET · Historical ITCH 5.0</p></div>
+  <div class="md-line"><div><b>Nasdaq · ${day.date.slice(-2)} Dec 2025</b><p>Regular hours · 09:30 – 16:00 ET · Historical ITCH 5.0</p></div>
   <button id="mdExport">Save minute data</button></div>
   <div id="mdSymbols" aria-label="Select instrument"></div>
   <section class="panel md-box">
@@ -140,7 +140,7 @@ globalThis.TTMarket=({$,go,money,num,time,download,show})=>{
         result.window.last=result.events.at(-1).t;
         result.window.symbols=result.symbols;
         $('mdStatus').textContent='';
-        show(raw,'Dec 12 · '+time(clip.begin),result,stock);
+        show(raw, 'Dec '+day.date.slice(-2)+' · '+time(clip.begin),result,stock);
       }catch(error){
         if(request===pending)$('mdStatus').textContent='Cannot open window. '+error.message+' Previous session retained.';
       }finally{
@@ -155,6 +155,6 @@ globalThis.TTMarket=({$,go,money,num,time,download,show})=>{
     banner.hidden=route==='market';
     banner.querySelector('span').textContent=clip?
       'Private · '+clip.date+' · '+time(clip.begin)+' – '+time(clip.last,3)+' ET · Three symbols · Simulated queues start empty':
-      'Private archive available · 12 Dec 2025';
+      'Private archive available · '+day.date;
   }};
 };

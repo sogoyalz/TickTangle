@@ -1,0 +1,50 @@
+'use strict';
+const engine=require('../../website/browser_engine.cjs');
+const assert=require('node:assert/strict');
+const {spawn}=require('node:child_process');
+const {once}=require('node:events');
+const readline=require('node:readline');
+const server=spawn('/usr/bin/python3',['-B','server.py','--test'],{cwd:__dirname,stdio:['ignore','pipe','inherit']});
+(async()=>{
+ const [base]=await once(readline.createInterface({input:server.stdout}),'line');
+ assert.ok(base.startsWith('http://127.0.0.1:'));
+ const browser=await engine.launch({headless:true});
+ try{
+  const p=await browser.newPage({viewport:{width:1366,height:950}});
+ const errors=[];
+ p.on('pageerror',e=>errors.push(e.message));
+ await p.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
+ const fs=require('node:fs');
+ const metrics=require('./paired/day12.json').metrics;
+ await p.goto(base+'placement.html');
+ const val=async id=>p.innerText('#'+id);
+ const click=id=>p.click('#'+id);
+ for(const width of [320,390,768,1366]){
+   await p.setViewportSize({width,height:900});
+   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth),0,String(width));
+ }
+ assert.equal(await p.locator('#training tr').count(),4);
+ assert.equal(await p.locator('#rows tr').count(),20);
+ await click('next');await click('prev');
+ const dl=p.waitForEvent('download');await click('save');
+ const lines=fs.readFileSync(await (await dl).path(),'utf8').trim().split('\n').slice(1).map(s=>s.split(','));
+ const totals=i=>lines.reduce((a,b)=>a+Number(b[i]),0);
+ assert.equal(totals(6),metrics.eligible);
+ assert.equal(totals(14),metrics.net);
+ assert.equal(totals(12),metrics.rescues);
+ assert.equal(totals(13),metrics.harms);
+ assert.equal(totals(4),metrics.jobs);
+ for(const [i,count] of [[1,@@VALUE_10@@],[4,@@VALUE_15@@]]){
+  await p.selectOption('#filter',{index:i});
+  assert.ok((await val('total')).startsWith(count+' symbols'));
+ }
+ await p.selectOption('#filter',{index:0});await p.fill('#search','aapl');
+ assert.ok((await val('rows')).includes('AAPL'));
+ await p.fill('#search','NOTREALXYZ');
+ assert.ok(await p.isDisabled('#save'));
+ await p.click('a[href="compare.html"]');await p.click('a[href="placement.html"]');
+ assert.equal(await p.locator('#cards strong').count(),4);
+ assert.deepEqual(errors,[]);
+ console.log('Four widths, ledger, totals, CSV, filters, pagination, search, navigation passed');
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e.stack);process.exitCode=1}).finally(()=>server.kill());

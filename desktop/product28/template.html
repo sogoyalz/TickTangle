@@ -1,0 +1,24 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-PIN_VALUE'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>TickTangle · Placement review</title><style>
+*{box-sizing:border-box}body{background:#0b0d13;color:#f2f4fc;font:14px system-ui;font-variant-numeric:tabular-nums;max-width:1300px;padding:0 3% 40px;margin:auto;color-scheme:dark}
+nav,.row{display:flex;align-items:center;flex-wrap:wrap;gap:10px}nav{padding:20px 0;border-bottom:1px solid #313649}nav b{font-size:19px;margin-right:auto}a{color:#b7a4ff;text-decoration:none}p,small{line-height:1.55;color:#aab5ce}h1{margin-bottom:5px}h2{font-size:18px;margin:0}
+section,.tile{background:#151923;border:1px solid #292e3e;border-radius:14px;padding:16px;margin:12px 0}
+#cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.tile strong{display:block;font-size:25px;margin-top:7px}
+.up{color:#55dfbc}.down{color:#ff8c9e}#decision{color:#ffcb88}
+.scroll{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap}td,th{text-align:right;padding:10px;border-bottom:1px solid #2b3040}td:first-child,th:first-child{text-align:left}th{font-weight:500;color:#adb7d0}
+button,select,input{font:inherit;background:#212638;border:1px solid #384158;border-radius:8px;padding:10px;color:white;max-width:100%;min-height:44px}button,select{cursor:pointer}button:disabled{opacity:.45}#save{background:#7155d8}
+#pages{justify-content:space-between;margin-top:12px}#bar{display:flex;height:10px;overflow:hidden;border-radius:6px;background:#30364a}#bar i:first-child{background:#55dfbc}#bar i:last-child{background:#ff8c9e}
+@media(max-width:760px){#cards{grid-template-columns:repeat(2,minmax(0,1fr))}.tile{margin:0;padding:12px}.tile strong{font-size:20px}nav b{width:100%}section{padding:12px}}
+</style></head><body>
+<nav><b>TickTangle</b><span>Private · Development only</span><a href="compare.html">Compare books</a><a href="index.html">Explorer</a><a href="replay.html">Replay</a></nav>
+<h1>Placement review</h1><p>12 December 2025 · CPU balancing versus paired swaps · Two workers · 300 ns assumed service per job</p>
+<div id="cards"></div>
+<section><h2>Recoverable expirations</h2><p id="outcome"></p><div id="bar"><i></i><i></i></div><p id="decision"></p><small>Rescues are misses avoided relative to CPU. Harms are new misses. A quote counts only when isolated processing could finish in time. Both maps replay the same events. The day was previously explored and cannot establish an unseen benefit.</small></section>
+<section><h2>Training and prediction</h2><p id="train"></p>
+<div class="scroll"><table><thead><tr><th>Day</th><th>CPU gap</th><th>Swap gap</th><th>Overload reduction</th></tr></thead><tbody id="training"></tbody></table></div><p id="forecast"></p>
+<small>Gap is the absolute difference in worker update counts. Overload measures squared service demand above capacity in aligned 100 µs buckets. A lower score need not mean fewer expired quotes. Forecasts use the four-day mean, with zero for absent dates.</small></section>
+<section><h2>Instrument breakdown</h2><p>Positive net means fewer recoverable misses. Worker IDs start at zero. Fallback uses the same hash on both sides. A dash means the symbol was absent on December 12.</p>
+<div class="row"><input type="search" id="search" placeholder="Ticker prefix" aria-label="Ticker prefix"><select id="filter" aria-label="Filter"><option>All symbols</option><option>Moved</option><option>Net harmed</option><option>Net rescued</option><option>Fallback</option></select><select id="sort" aria-label="Sort"><option>Largest effect</option><option>Forecast error</option><option>Actual updates</option><option>Symbol</option></select><button id="save">Export filtered CSV</button></div>
+<p id="total"></p><div class="scroll"><table><thead><tr><th>Symbol</th><th>Worker</th><th>Forecast</th><th>Actual</th><th>Eligible</th><th>CPU misses</th><th>Swap misses</th><th>Rescues</th><th>Harms</th><th>Net</th></tr></thead><tbody id="rows"></tbody></table></div><div id="pages" class="row"><button id="prev">Previous</button><span id="page"></span><button id="next">Next</button></div></section>
+<script>SCRIPT_BODY</script></body></html>

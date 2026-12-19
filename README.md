@@ -1,5 +1,7 @@
 # TickTangle
 
+[Desktop replay v1.0](desktop/README.md) · [Local user guide](desktop/product34/README.md)
+
 When two instruments share a worker, an update to one can delay the other until its displayed price has already changed. TickTangle asks how often this happens in a FIFO model and whether a static assignment learned from earlier sessions can reduce it.
 
 [Engineering status through Phase 24](docs/PROJECT_STATUS.md) covers implemented features, verification, remaining work and all 64 original requirements.
