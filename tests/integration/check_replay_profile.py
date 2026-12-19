@@ -25,3 +25,11 @@ for args in ([], ['8','1'], ['0','1','0'], ['1048584','0','0'], ['9','1','0'],
     result = subprocess.run([exe, *args], capture_output=True)
     assert result.returncode and not result.stdout and result.stderr
 print('30 valid profiles and 9 rejected argument lists checked')
+
+for symbols in (2, 256, 4096, 65534):
+    jobs = 4 * symbols
+    row = json.loads(subprocess.check_output([exe, str(jobs), "1", "0", str(symbols)]))
+    assert row["symbols"] == symbols and row["probes"] == jobs
+for symbols in ("0", "3", "6", "65536", "4x"):
+    result = subprocess.run([exe, "64", "1", "0", symbols], capture_output=True)
+    assert result.returncode and not result.stdout and result.stderr

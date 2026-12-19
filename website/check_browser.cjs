@@ -1,6 +1,6 @@
 // Optional Playwright end-to-end check. No listening server or network access required.
 'use strict';
-const {chromium}=require('playwright');
+const engine=require('./browser_engine.cjs');
 const assert=require('node:assert/strict');
 const {join,resolve}=require('node:path');
 const {pathToFileURL}=require('node:url');
@@ -8,7 +8,7 @@ const {readFileSync}=require('node:fs');
 const {gzipSync}=require('node:zlib');
 const root=resolve(__dirname,'..');
 (async()=>{
-  const browser=await chromium.launch({headless:true});
+  const browser=await engine.launch({headless:true});
   const errors=[];
   try {
     const page=await browser.newPage({viewport:{width:1366,height:910},acceptDownloads:true});

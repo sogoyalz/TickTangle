@@ -32,12 +32,14 @@
 <script defer src="warsaw.js"></script>
 <script defer src="warsaw-ui.js"></script>
 <script defer src="evidence-ui.js"></script>
+<script defer src="dashboard.js"></script>
 <script defer src="app.js"></script>
 </head>
 <body>
 <header><div class="wrap head">
 <a class="brand" href="#replay"><img src="mark.svg" alt="" width="34" height="34">TickTangle</a>
 <nav aria-label="Workspace">
+<a href="#dashboard" data-tab="dashboard"><i data-icon="dashboard"></i>Dashboard</a>
 <a href="#replay" data-tab="replay"><i data-icon="chart"></i>Replay</a>
 <a href="#feed" data-tab="feed"><i data-icon="list"></i>Feed inspector</a>
 <a href="#simulation" data-tab="simulation"><i data-icon="pulse"></i>Simulation</a>
@@ -68,10 +70,37 @@
 <button class="flat square" id="next" title="Next message (→)" aria-label="Next message"><i data-icon="next"></i></button>
 <label class="choice speed"><select id="speed" aria-label="Playback speed"><option>0.25×</option><option>0.5×</option><option selected>1×</option><option>2×</option><option>5×</option><option>10×</option><option>50×</option></select><i data-icon="down"></i></label>
 </div>
-<div class="timer"><strong id="now"></strong><small id="counter"></small></div>
+<div class="timer"><button id="navigateReplay" aria-haspopup="dialog" title="Go to a message or save a position (G)"><strong id="now"></strong><span>Go to / Loop</span></button><small id="counter"></small></div>
 <div class="scrub"><canvas id="activity" aria-hidden="true"></canvas><div id="ticks"></div>
 <input id="seek" type="range" min="0" max="100000" step="1" aria-label="Session time"></div>
 </section>
+<div id="loopBar" hidden>
+  <button id="editLoop" aria-haspopup="dialog"></button>
+  <span>Message steps · 4 per second at 1×</span>
+  <button id="clearLoop">End loop</button>
+</div>
+<div id="dashboard" class="page" hidden>
+<div class="db-context"><span id="dbContext"></span><div><button id="dbSettings">Simulation settings</button> <button id="dbSave">Save summary</button></div></div>
+<div id="dbMetrics"></div>
+<div class="db-grid">
+<section class="panel db-panel">
+<div class="db-heading"><h2>Session activity</h2><label class="choice"><select id="dbMode" aria-label="Activity metric"><option value="jobs">Book updates</option><option value="recoverable">Recoverable misses</option><option value="intrinsic">Intrinsic misses</option></select><i data-icon="down"></i></label></div>
+<div class="db-axis"><span id="dbPeak"></span><span id="dbRange"></span></div>
+<div id="dbPlot" role="group" aria-label="Select a time interval"></div>
+<input id="dbScrub" type="range" min="0" step="1" aria-label="Activity interval">
+<div class="db-axis"><span id="dbStart"></span><span id="dbEnd"></span></div>
+<div class="db-detail"><div id="dbSelection" aria-live="polite"></div><button class="primary" id="dbJump">Replay interval</button></div>
+</section>
+<section class="panel db-panel"><div class="db-heading"><h2>Quote outcomes</h2><span id="dbEligibility"></span></div>
+<div id="dbOutcomes"></div>
+<div class="db-heading db-divider"><h2>Worker load</h2><span>Share of updates</span></div><div id="dbWorkers"></div>
+</section></div>
+<section class="panel db-table"><div class="db-heading"><h2>Instruments <span id="dbCount"></span></h2>
+<div class="row"><input id="dbSearch" type="search" class="search" placeholder="Find symbol" aria-label="Find symbol">
+<label class="choice"><select id="dbSort" aria-label="Rank instruments by"><option value="jobs">Most updates</option><option value="recoverable">Most recoverable</option><option value="intrinsic">Most intrinsic</option><option value="delay">Highest added delay</option><option value="symbol">Symbol A–Z</option></select><i data-icon="down"></i></label></div></div>
+<div class="scroll" id="dbRows"></div><div class="pager" id="dbPager"></div></section>
+<p class="db-note">Full session · Timing is simulated. Recoverable quotes expire in a shared queue but finish on time in isolation. Intrinsic misses also expire in isolation. Censored quotes are excluded from rates.</p>
+</div>
 <div id="replay" class="page">
 <div class="columns">
 <section class="panel chart" id="chartPanel">

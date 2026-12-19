@@ -96,6 +96,9 @@ def tests(cmd, dest, paths, core):
         elif name == 'engine':
             cmd('samples', *PY, 'website/check_samples.py', exe)
             cmd('engine', 'node', 'website/check_engine.cjs', build)
+            for test in ('window', 'dashboard', 'reliability'):
+                cmd(test, 'node', f'website/check_{test}.cjs')
+            cmd('bundle-failures', *PY, 'website/check_bundle_failures.py')
             cmd('rivals', 'node', 'website/check_rivals.cjs', build)
             cmd('rivals-oracle', *PY, 'website/check_rivals.py')
             cmd('recovery', *PY, 'website/check_recovery.py')
@@ -154,6 +157,11 @@ def browser(cmd, dest, paths, core):
     for name in ('visibility','shifts','rivals','timing','calendar','warsaw'):
         cmd(name, 'node', f'website/check_{name}_browser.cjs', *pages)
     cmd('playback', 'node', 'website/check_browser.cjs', *pages)
+    cmd('dashboard-browser', 'node', 'website/check_dashboard_browser.cjs', *pages[:2])
+    cmd('loop-browser', 'node', 'website/check_loop_browser.cjs', *pages[:2])
+    cmd('positions-browser', 'node', 'website/check_positions_browser.cjs', *pages[:2])
+    cmd('touch-browser', 'node', 'website/check_touch_browser.cjs', *pages[:2])
+    cmd('recovery-browser', 'node', 'website/check_import_recovery.cjs', *pages[:2])
     cmd('evidence', 'node', 'website/check_evidence.cjs', folder, folder/HTML)
     cmd('handoff', 'node', 'website/check_handoff.cjs', folder/HTML)
     cmd('portable', 'node', 'website/check_handoff.cjs', folder/'portable.html', '--portable')

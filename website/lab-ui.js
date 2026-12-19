@@ -168,6 +168,10 @@ globalThis.TTWorkspace=({rivalView,$,esc,num,time,go,inspect,jump,sample,downloa
     sample(TICK_SAMPLES.find(s=>s.id==='pair_test'));
   };
   async function compare(savedFile=null){
+    if(data.window){
+      text('fitStatus','Placement comparison requires a full session. Choose a sample or import a complete file.');
+      return;
+    }
     invalidate();
     const token=generation,workers=Number($('labWorkers').value),cost=$('labCost').valueAsNumber;
     const h=Number($('bucket').value),offset=Number($('offset').value)*h;

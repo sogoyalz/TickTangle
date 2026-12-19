@@ -116,3 +116,43 @@ assert.throws(()=>TT.decode(limitSession(1024,50001)),/50,000 messages/);
 assert.throws(()=>TT.decode(limitSession(1025,5000)),/1,024 instruments/);
 assert.throws(()=>TT.decode(Buffer.alloc(TT.maxBytes+1)),/3 MiB/);
 console.log('50,000 frames and 1,024 symbols matched native replay, excess inputs rejected');
+
+// Compare the incremental chart with a fresh prefix aggregation after each
+// direction, symbol and interval change. No future trade may enter a candle.
+function checkChart(events,symbols) {
+  const chart=TT.chartCursor(events);
+  for (const n of [1,73,1,400]) {
+    const {bins,peak}=chart.activity(n);
+    const counts=new Uint32Array(n);
+    const start=events[0].t,span=Math.max(1,events.at(-1).t-start);
+    for(const e of events) counts[Math.min(n-1,Math.floor((e.t-start)*n/span))]++;
+    assert.deepEqual(bins,counts);
+    assert.equal(peak,Math.max(...counts));
+  }
+  for(const symbol of symbols.slice(0,2)) for(const width of [1e9,5e9,60e9]) {
+    const n=events.length;
+    for(const end of [0,1,n>>1,n,n-1,n>>2,n>>2,0,n]) {
+      const grouped=new Map();
+      for(const e of events.slice(0,end)) {
+        if(e.symbol!==symbol || e.trade==null) continue;
+        const t=e.t-e.t%width;
+        if(!grouped.has(t)) grouped.set(t,{t,o:e.trade,h:e.trade,l:e.trade,c:e.trade,v:0});
+        const bar=grouped.get(t);
+        bar.h=Math.max(bar.h,e.trade);
+        bar.l=Math.min(bar.l,e.trade);
+        bar.c=e.trade;
+        bar.v+=e.qty;
+      }
+      assert.deepEqual(chart.candles(end,symbol,width),[...grouped.values()]);
+    }
+  }
+  assert.throws(()=>chart.candles(events.length+1,symbols[0],1e9));
+  assert.throws(()=>chart.candles(1,symbols[0],0));
+  assert.throws(()=>chart.activity(0));
+}
+for(const sample of TICK_SAMPLES) {
+  const data=TT.decode(Buffer.from(sample.data,'base64'));
+  checkChart(data.events,data.symbols);
+}
+checkChart([100,110,90,115].map(trade=>({t:42,symbol:'X',qty:1,trade})),['X']);
+console.log('Chart seek, tied timestamps, interval changes and histogram resize passed');

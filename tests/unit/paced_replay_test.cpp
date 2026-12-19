@@ -93,6 +93,31 @@ InitializedReplayWindow make_window() {
     return window;
 }
 
+void check_sparse_routing() {
+    InitializedReplayWindow w;
+    w.backlog_at_measurement.resize(2);
+    for (std::uint16_t loc : std::array<std::uint16_t, 5>{1, 255, 256, 257, 65535}) {
+        w.initial_books.try_emplace(loc, loc);
+        w.jobs.push_back(add(w.jobs.size()+1, 0, w.jobs.size()%2, loc, 1));
+    }
+    w.jobs.push_back(add(6, 0, 0, 1, 2));
+    for (auto stride : {0u, 1u, 2u}) {
+        const auto r = run_paced_replay(w, 8, 6, {stride, false, false});
+        require(r.valid(), "sparse replay failed");
+        for (const auto& [loc, book] : r.final_books) {
+            require(book.orders().size() == (loc == 1 ? 2u : 1u), "aliased locate");
+            require(w.initial_books.at(loc).orders().empty(), "trial modified its checkpoint");
+        }
+    }
+    w.jobs.back().worker = 1;
+    try {
+        (void)run_paced_replay(w, 8);
+    } catch (const std::invalid_argument&) {
+        return;
+    }
+    throw std::logic_error("nonadjacent split ownership accepted");
+}
+
 void check_live_pacing() {
     const auto window = make_window();
     const auto result = run_paced_replay(window, 4, window.jobs.size());
@@ -371,6 +396,13 @@ void check_timing_audit() {
     auto timings = complete;
     timings[0].worker_finish_ns = 14;
     require(detail::audit_dispatch_timings(jobs, timings, 2).has_value(), "overlap accepted");
+    for (auto id : {std::size_t{63}, std::size_t{64}, std::numeric_limits<std::size_t>::max() - 1}) {
+        auto sparse = jobs;
+        sparse[0].worker = sparse[1].worker = id;
+        require(detail::audit_dispatch_timings(sparse, timings, 2).has_value(), "sparse overlap accepted");
+        sparse[1].worker = 0;
+        require(!detail::audit_dispatch_timings(sparse, timings, 2), "independent workers conflated");
+    }
     auto concurrent = jobs;
     concurrent[1].worker = 1;
     require(!detail::audit_dispatch_timings(concurrent, timings, 2, 2), "parallel work rejected");
@@ -418,6 +450,7 @@ int main() {
     try {
         check_late_schedule();
         check_full_schedule();
+        check_sparse_routing();
         check_live_pacing();
         check_live_burst_drain();
         check_timing_capacity();

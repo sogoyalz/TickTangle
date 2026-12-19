@@ -98,3 +98,22 @@ unresolved. The 20% check is descriptive for the selected development window.
 Real market timing measurements remain pending access to the development data.
 Phase 7 continues to use its frozen assumption of 300 ns per job when fitting
 owner maps. [Owner-map workflow](../docs/placement_baselines.md)
+
+### Profiling replay setup across instrument counts
+
+From a Release build, run the synthetic profiler with an optional fourth argument
+to vary the number of instruments. The default remains four.
+
+```sh
+build/release/replay_profile 262144 1 0 4096
+```
+
+Use an even symbol count from 2 through 65,534. The job count must be a
+multiple of eight and of twice the symbol count so every order is deleted.
+The profiler checks terminal state before emitting JSON. Compare setup_ns,
+audit_ns and wall_ns separately. Run the same fixture in alternating order
+across builds and retain all trials. Setup includes routing and cloning.
+The per-trial route cache allocates a page of 256 entries for each touched
+high byte of a stock locate and releases it before dispatch. The reported
+lookup_bytes field measures probe selection storage only. Use peak_bytes
+for process-wide memory, where supported.

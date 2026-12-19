@@ -349,7 +349,7 @@ No throughput, latency, utilization, memory consumption or scalability measureme
 
 ## 9. Security analysis
 
-**Verified scope:** local document contents and identical archived payloads only. A read-only pattern screen found no matches for common private-key headers, cloud access-key IDs, GitHub/provider tokens, JWT-like values, bearer or URL credentials, obvious inline secret assignments or user-home paths. No secret values are reproduced. This is a limited negative result, not proof of secret absence. Git history, private settings and generated files were unavailable.
+**Verified scope:** local document contents and identical archived payloads only. A read-only pattern screen found no matches for common private-key headers, hosted service access-key IDs, GitHub/provider tokens, JWT-like values, bearer or URL credentials, obvious inline secret assignments or user-home paths. No secret values are reproduced. This is a limited negative result, not proof of secret absence. Git history, private settings and generated files were unavailable.
 
 No authentication flow, service endpoint, authorization middleware, executable input parser, deployment configuration or resolved package inventory exists here. Consequently, there is **no verified application vulnerability, CVE determination or security pass**. Authentication mechanisms are not an inherent requirement for the proposed local offline tool. Relevant boundaries are file access, input handling and publication.
 
@@ -367,7 +367,7 @@ No authentication flow, service endpoint, authorization middleware, executable i
 | Git and collaboration | No accessible `.git`, revision, branch, remote or commit history. No conclusions about authorship, churn, test removal, review practice or a clean working tree. | Task-sized history, real authorship and versioned schemas are intentions at `14_REPOSITORY_STRUCTURE.md:28`. The dated plan entry is not a Git commit. |
 | Environment and build | No manifest, compiler configuration, environment file, CMake target or preset. | First native build is scheduled at `TASKS.md:15`; document the minimum supported compiler and Python versions with a clean build path. |
 | CI/CD | No workflow files, job results or deploy pipeline. | Synthetic compiler matrix, sanitizers and malformed-input smoke checks at `14_REPOSITORY_STRUCTURE.md:32`; no performance claims from shared runners. |
-| Containers and deployment | No Dockerfile, container manifest, hosted endpoint or installation package. | A container or cloud service is unnecessary for the stated offline scope. A reproducible local bundle is the relevant delivery target. |
+| Containers and deployment | No Dockerfile, container manifest, hosted endpoint or installation package. | A container or hosted service is unnecessary for the stated offline scope. A reproducible local bundle is the relevant delivery target. |
 | Reproduction | No frozen run, dataset checksum ledger, output digest or actual resource receipt. | `14_REPOSITORY_STRUCTURE.md:34` specifies environment, inputs, configuration and output provenance. Keep variable wall-clock metadata separate from deterministic hashes. |
 
 ### Backlog verification

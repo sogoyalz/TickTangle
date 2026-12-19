@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ticktangle/paced_replay.hpp"
+#include <array>
 #include <bit>
 #include <unordered_map>
 #include <limits>
@@ -90,7 +91,10 @@ inline std::optional<PacedReplayFailure> audit_dispatch_timings(std::span<const 
                                                                 std::size_t published_jobs,
                                                                 std::size_t worker_count = std::numeric_limits<std::size_t>::max(),
                                                                 ProbePlan plan = {}) {
-    std::unordered_map<std::size_t, std::uint64_t> available;
+    // Keep common worker IDs allocation-free. The validator also accepts
+    // sparse IDs, so never size an allocation from the caller's upper bound.
+    std::array<std::uint64_t, 64> ready{};
+    std::unordered_map<std::size_t, std::uint64_t> sparse;
     if (!plan.covers(jobs.size()) ||
         (timings.size() > published_jobs && timings.size() - published_jobs > 1)) {
         return PacedReplayFailure{PacedReplayFailureReason::invalid_timestamp, published_jobs};
@@ -125,7 +129,8 @@ inline std::optional<PacedReplayFailure> audit_dispatch_timings(std::span<const 
             if (!timing.worker_start_ns || !timing.worker_finish_ns) {
                 return PacedReplayFailure{PacedReplayFailureReason::missing_completion, index};
             }
-            auto& finish = available[jobs[index].worker];
+            const auto worker = jobs[index].worker;
+            auto& finish = worker < ready.size() ? ready[worker] : sparse[worker];
             if (*timing.worker_start_ns < finish || *timing.worker_start_ns < timing.before_publish_ns ||
                 *timing.worker_finish_ns < *timing.worker_start_ns) {
                 return PacedReplayFailure{PacedReplayFailureReason::invalid_timestamp, index};

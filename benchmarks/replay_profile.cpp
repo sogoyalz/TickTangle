@@ -40,23 +40,23 @@ std::uint64_t peak_bytes() {
 #endif
 }
 
-InitializedReplayWindow fixture(std::size_t jobs) {
+InitializedReplayWindow fixture(std::size_t jobs, std::size_t symbols) {
     InitializedReplayWindow w;
     w.first_measured_job = 0;
     w.backlog_at_measurement.resize(2);
     w.jobs.reserve(jobs);
-    for (std::uint16_t loc = 1; loc <= 4; ++loc) {
+    for (std::uint16_t loc = 1; loc <= symbols; ++loc) {
         auto& book = w.initial_books.try_emplace(loc, loc).first->second;
         book.apply({{'A',loc,0,0},AddOrder{1,OrderSide::buy,10,{},100,{}}});
         book.apply({{'A',loc,0,0},AddOrder{2,OrderSide::sell,10,{},110,{}}});
     }
     for (std::size_t i = 0; i < jobs; ++i) {
-        const auto loc = static_cast<std::uint16_t>(i % 4 + 1);
-        const auto id = i / 8 + 3;
+        const auto loc = static_cast<std::uint16_t>(i % symbols + 1);
+        const auto id = i / (2 * symbols) + 3;
         // Deliberate ordinal gaps. The ordinal shift distributes the 1-in-16
         // sample across workers instead of locking to one lane.
         const auto ordinal = i + 1 + i / 31;
-        if (i % 8 < 4) {
+        if (i % (2 * symbols) < symbols) {
             w.jobs.push_back({ordinal,0,i % 2,{{'A',loc,0,0},AddOrder{id,OrderSide::buy,10,{},101,{}}}});
         } else {
             w.jobs.push_back({ordinal,0,i % 2,{{'D',loc,0,0},DeleteOrder{id}}});
@@ -68,13 +68,18 @@ InitializedReplayWindow fixture(std::size_t jobs) {
 
 int main(int argc, char** argv) {
     try {
-        if (argc != 4) throw std::invalid_argument("expected job count, stride and null flag");
+        if (argc != 4 && argc != 5) throw std::invalid_argument("expected job count, stride, null flag and optional symbol count");
         const auto jobs = number(argv[1]), stride = number(argv[2]), empty = number(argv[3]);
+        const auto symbols = argc == 5 ? number(argv[4]) : 4;
+        // Even counts preserve worker ownership across add/delete cycles.
+        if (symbols < 2 || symbols > 65534 || symbols % 2 || jobs % (2 * symbols)) {
+            throw std::invalid_argument("expected complete cycles of an even symbol count");
+        }
         if (jobs < 8 || jobs > 1'048'576 || jobs % 8 || (stride != 0 && stride != 1 && stride != 16) || empty > 1) {
             throw std::invalid_argument("invalid trial parameters");
         }
         using namespace std::chrono;
-        const auto window = fixture(jobs);
+        const auto window = fixture(jobs, symbols);
         ReplayProfile p;
         const auto start = steady_clock::now();
         const auto r = run_paced_replay(window, std::bit_ceil(jobs / 2), jobs,
@@ -100,6 +105,7 @@ int main(int argc, char** argv) {
                   << ",\"peak_bytes\":";
         if (peak) std::cout << peak;
         else std::cout << "null";
+        if (argc == 5) std::cout << ",\"symbols\":" << symbols;
         std::cout << "}\n" << std::flush;
         if (!std::cout) throw std::runtime_error("failed profile write");
     } catch (const std::exception& e) {

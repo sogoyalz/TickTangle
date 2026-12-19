@@ -3,6 +3,7 @@
 const $ = id => document.getElementById(id);
 const all = selector => [...document.querySelectorAll(selector)];
 const paths={
+  dashboard:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   queue:'M3 5h7v4H3zM13 5h8v4h-8zM3 15h12v4H3zM18 15h3v4h-3z',
   nodes:'M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4m-6 4v-4h12v4',
   folder:'M3 6h7l2 3h9v11H3zM5 12h14',
@@ -42,11 +43,11 @@ function time(t,digits=0) {
   const n=Math.floor(t/SEC);
   return pad(Math.floor(n/3600))+':'+pad(Math.floor(n/60)%60)+':'+pad(n%60)+(digits?'.'+pad(Math.floor(t%SEC),9).slice(0,digits):'');
 }
-function at(t) {
-  let low=0,high=events.length;
+function at(t,stream=events) {
+  let low=0,high=stream.length;
   while (low<high) {
     const mid=(low+high)>>1;
-    if (events[mid].t<=t) low=mid+1;
+    if (stream[mid].t<=t) low=mid+1;
     else high=mid;
   }
   return low;
@@ -55,12 +56,13 @@ function setText(id,value){$(id).textContent=value}
 function press(selector,attr,value) {
   all(selector).forEach(b=>b.setAttribute('aria-pressed',b.dataset[attr]===String(value)));
 }
-let data,events,book,sim,symbol,sessionID,start,end,now,pos,route;
+let data,events,book,charts,sim,symbol,sessionID,start,end,now,pos,route;
 let frame=0,lastTime=0,seconds=1,view='both',trades=false,line=false,mouse=null,feedPage=0,simPage=0;
 let feedRows=[],scoreRows=[],comparisonCost=0;
 const pageSize=16;
 function setRoute() {
-  const pages={visibility:'Quote visibility',rivals:'Rival combinations',feed:'Feed inspector',simulation:'Simulation',interference:'Interference profiler',placement:'Worker placement',calendar:'Placement calendar',native:'Native replay',study:'Paired study',warsaw:'Warsaw replay',boundary:'Queue timeline',hardware:'Hardware review',portfolio:'Project handoff',replay:'Market replay'};
+  const pages={dashboard:'Session dashboard',visibility:'Quote visibility',rivals:'Rival combinations',feed:'Feed inspector',simulation:'Simulation',interference:'Interference profiler',placement:'Worker placement',calendar:'Placement calendar',native:'Native replay',study:'Paired study',warsaw:'Warsaw replay',boundary:'Queue timeline',hardware:'Hardware review',portfolio:'Project handoff',replay:'Market replay'};
+  if(market) pages.market='Market day';
   route=Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1):'replay';
   pause();
   if($('chartPanel').classList.contains('full')) expand();
@@ -69,13 +71,16 @@ function setRoute() {
     if (a.dataset.tab===(route==='boundary'?'hardware':route==='calendar'?'placement':route==='visibility'?'simulation':route==='rivals'?'interference':route)) a.setAttribute('aria-current','page');
     else a.removeAttribute('aria-current');
   });
-  const reviewing=['boundary','visibility','rivals','calendar','native','study','warsaw','hardware','portfolio'].includes(route);
+  if(market) market.update(route, data.window);
+  const reviewing=['market','boundary','visibility','rivals','calendar','native','study','warsaw','hardware','portfolio'].includes(route);
   $('transport').hidden=!['feed','replay'].includes(route);
+  updateLoop();
   document.querySelector('.tools').hidden=reviewing;
   $('sourceLabel').hidden=reviewing;
   if(reviewing) $('notice').hidden=true;
   setText('title',pages[route]);
   document.title='TickTangle · '+pages[route];
+  if (route==='dashboard') dashboard.open(data,sim);
   if (route==='feed') filterFeed(true);
   if (route==='simulation') showScores();
   if(route==='calendar') calendar.open();
@@ -93,18 +98,27 @@ all('nav a,.brand').forEach(a=>a.onclick=e=>{e.preventDefault();go(a.hash.slice(
 window.onpopstate=setRoute;
 function load(raw,name,id,result=TT.decode(raw)) {
   pause();
+  // Prepare the full next replay before replacing any active controls.
+  const first=result.events[0].t,last=result.events.at(-1).t;
+  const target=result.window?result.events[Math.floor(result.events.length/2)].t:
+    id?Math.min(last,first+100*SEC):last;
+  const nextPos=at(target,result.events),nextBook=TT.cursor(result);
+  nextBook.seek(nextPos);
+  const nextCharts=TT.chartCursor(result.events),nextSim=TT.simulate(result,2,300);
   // Discard the previous session, including hidden grids and filtered records.
   feedRows=[];scoreRows=[];
   for(const id of ['recent','ledger','scores','content','ladder','stats','ohlc','price','change','counter','now']) $(id).replaceChildren();
   for(const id of ['chart','activity']) $(id).width=0;
+  bookmarks.length=0;
+  loop=null;
+  dashboard.reset();
   data=result; events=data.events; sessionID=id;
   lab.reset(data,id,name);
-  start=events[0].t;end=events.at(-1).t;
-  book=TT.cursor(data);
-  sim=TT.simulate(data,2,300);
+  start=first;end=last;now=target;pos=nextPos;
+  book=nextBook;charts=nextCharts;sim=nextSim;
   $('workers').value='2'; $('cost').value='300';
   setText('sessionName',name);
-  setText('sourceLabel',id?'Synthetic':'Local file');
+  setText('sourceLabel',result.window?'Historical clip':id?'Synthetic':'Local file');
   $('notice').hidden=true;
   for (const key of ['instrument','filterSymbol','feedSymbol','simSymbol']) {
     const control=$(key);
@@ -117,9 +131,6 @@ function load(raw,name,id,result=TT.decode(raw)) {
   $('outcome').value=''; $('query').value='';
   symbol=data.jobs[0].symbol;
   $('instrument').value=symbol;
-  now=id?start+100*SEC:end;
-  pos=at(now);
-  book.seek(pos);
   feedPage=simPage=comparisonCost=0;
   $('compare').replaceChildren();
   mouse=null;
@@ -128,14 +139,22 @@ function load(raw,name,id,result=TT.decode(raw)) {
 function sample(row) {
   load(Uint8Array.from(atob(row.data),c=>c.charCodeAt(0)),row.name,row.id);
 }
+let loop=null;
+function updateLoop(){
+  $('loopBar').hidden=!loop||$('transport').hidden;
+  if(loop) setText('editLoop','Loop #'+num(loop.first)+' – #'+num(loop.last));
+}
 function seek(t,n=at(t)) {
+  if(loop&&(n<loop.first||n>loop.last)){loop=null;updateLoop()}
   now=t; pos=n; book.seek(n);
   if(route==='feed') alignFeed();
   render();
 }
 function step(dir) {
   pause();
-  const n=Math.min(events.length,Math.max(1,pos+dir));
+  let n=pos+dir;
+  if(loop) n=n<loop.first?loop.last:n>loop.last?loop.first:n;
+  else n=Math.min(events.length,Math.max(1,n));
   seek(events[n-1].t,n);
 }
 function playLabel(playing) {
@@ -150,11 +169,18 @@ function pause() {
 }
 function toggle() {
   if (frame) return pause();
-  if (pos===events.length) seek(start,1);
+  if (!loop&&pos===events.length) seek(start,1);
   playLabel(true);
   lastTime=performance.now();
   function tick(t) {
-    if (t-lastTime>=40) {
+    // Review one message per frame at most, including ties and both endpoints.
+    if(loop){
+      if(t-lastTime>=250/parseFloat($('speed').value)){
+        lastTime=t;
+        const n=pos===loop.last?loop.first:pos+1;
+        seek(events[n-1].t,n);
+      }
+    } else if (t-lastTime>=40) {
       const target=Math.min(end,now+Math.round((t-lastTime)*1e6*parseFloat($('speed').value)));
       lastTime=t;
       seek(target);
@@ -167,7 +193,7 @@ function toggle() {
 $('play').onclick=toggle;
 $('prev').onclick=()=>step(-1);
 $('next').onclick=()=>step(1);
-$('reset').onclick=()=>{pause();seek(start,1)};
+$('reset').onclick=()=>{pause();const n=loop?.first??1;seek(events[n-1].t,n)};
 $('seek').oninput=e=>{pause();seek(start+Math.round((end-start)*(e.target.value/100000)))};
 $('instrument').onchange=e=>{symbol=e.target.value;render()};
 $('interval').onclick=e=>{
@@ -198,6 +224,8 @@ document.addEventListener('keydown',e=>{
   if($('modal').open || e.altKey || e.ctrlKey || e.metaKey) return;
   if(e.key==='Escape' && $('chartPanel').classList.contains('full')) return expand();
   if(!['feed','replay'].includes(route)||['INPUT','SELECT'].includes(e.target.tagName)) return;
+  if(e.key.toLowerCase()==='l'){e.preventDefault();openLoop();return}
+  if(e.key.toLowerCase()==='g'){e.preventDefault();openNavigator();return}
   if(e.key===' '&&e.target.tagName==='BUTTON') return;
   if(e.key===' '||e.key==='ArrowRight'||e.key==='ArrowLeft') {
     e.preventDefault();
@@ -221,13 +249,17 @@ function activity() {
   const elapsed=end===start?1:(now-start)/(end-start);
   const x=Math.min(w-4,Math.max(4,w*elapsed));
   const count=Math.max(1,Math.floor(w/4));
-  const bins=new Uint32Array(count);
-  for(const e of events) bins[Math.min(count-1,Math.floor(count*(e.t-start)/Math.max(1,end-start)))]++;
-  const peak=Math.max(1,...bins);
+  const {bins,peak}=charts.activity(count);
   for(let i=0;i<count;i++) {
     const y=3+Math.round((h-8)*Math.sqrt(bins[i]/peak));
     ctx.fillStyle=i*w/count<x?'#9278fa':'#3c4153';
     ctx.fillRect(Math.floor(i*w/count),Math.floor((h-y)/2),2,y);
+  }
+  if(loop){
+    const offset=n=>w*(events[n-1].t-start)/Math.max(1,end-start);
+    const left=Math.min(w-3,offset(loop.first));
+    ctx.fillStyle=colors.up;
+    ctx.fillRect(left,h-3,Math.max(3,offset(loop.last)-left),3);
   }
   ctx.fillStyle='#c5baff';
   ctx.beginPath();ctx.roundRect(x-2.5,0,5,h,2.5);ctx.fill();
@@ -237,19 +269,7 @@ function activity() {
   $('seek').setAttribute('aria-valuetext',time(now,9));
 }
 function candles(){
-  const series=[];
-  for(let i=0;i<pos;i++){
-    const e=events[i];
-    if(e.symbol!==symbol||e.trade==null) continue;
-    const t=Math.floor(e.t/(SEC*seconds))*SEC*seconds;
-    let c=series.at(-1);
-    if(!c||c.t!==t) {
-      c={t,o:e.trade,h:e.trade,l:e.trade,c:e.trade,v:0};
-      series.push(c);
-    }
-    c.h=Math.max(c.h,e.trade);c.l=Math.min(c.l,e.trade);c.c=e.trade;c.v+=e.qty;
-  }
-  return series;
+  return charts.candles(pos,symbol,SEC*seconds);
 }
 function drawPrice(series=candles()) {
   const {ctx,w,h}=canvas('chart');
@@ -362,7 +382,7 @@ $('ladder').onclick=event=>{
   const total=orders.reduce((sum,order)=>sum+order.qty,0);
   modal(symbol+' · '+(side==='B'?'Bid':'Ask')+' $'+money(Number(price)),
     '<p>'+num(total)+' shares across '+num(orders.length)+' live order'+(orders.length===1?'':'s')+
-    ' at ordinal '+num(pos)+'. Select an ID to trace its messages.</p><div class="orders">'+orders.map(order=>
+    ' at ordinal '+num(events[pos-1].sourceOrdinal??pos)+'. Select an ID to trace its messages.</p><div class="orders">'+orders.map(order=>
       '<button data-order="'+order.id+'"><span>#'+order.id+'</span><span>'+num(order.qty)+' shares</span></button>').join('')+'</div>');
   $('content').querySelector('.orders').onclick=e=>{
     const item=e.target.closest('[data-order]');
@@ -378,8 +398,8 @@ function render(){
   if(!['feed','replay'].includes(route)) return;
   setText('now',time(now,3));
   setText('counter',num(pos)+' / '+num(events.length)+' events');
-  $('prev').disabled=pos<=1;
-  $('next').disabled=pos===events.length;
+  $('prev').disabled=!loop&&pos<=1;
+  $('next').disabled=!loop&&pos===events.length;
   activity();
   if(route==='feed') return renderFeed();
   const series=candles();
@@ -395,7 +415,7 @@ function table(headers,rows,reason='No matching messages') {
 function eventRow(e,feed=false){
   const group='AF'.includes(e.type)?'a':'ECQP'.includes(e.type)?'e':'XD'.includes(e.type)?'x':'U'===e.type?'u':'';
   const side=e.side==='B'?'<span class="up">Buy</span>':e.side==='S'?'<span class="down">Sell</span>':'—';
-  return '<tr tabindex="0" data-i="'+e.i+'" class="'+(feed&&e.i===pos?'current':'')+'"><td>'+num(e.i)+'</td><td>'+time(e.t,feed?9:6)+'</td>'+
+  return '<tr tabindex="0" data-i="'+e.i+'" class="'+(feed&&e.i===pos?'current':'')+'"><td>'+num(e.sourceOrdinal??e.i)+'</td><td>'+time(e.t,feed?9:6)+'</td>'+
     '<td class="symbol">'+esc(e.symbol||'—')+'</td><td class="type"><em class="'+group+'">'+e.type+'</em>'+TT.layouts[e.type][1]+'</td>'+
     '<td class="symbol">'+side+'</td><td class="num">'+money(e.price)+'</td><td class="num">'+(e.qty?num(e.qty):'—')+'</td>'+
     '<td class="num">'+(e.order||'—')+'</td>'+(feed?'<td class="num">'+e.length+'</td>':'')+'</tr>';
@@ -431,7 +451,7 @@ function pager(el,page,total,change) {
 function filterFeed(follow=false) {
   const q=$('query').value.trim(), ticker=$('feedSymbol').value,type=$('kind').value;
   feedRows=events.filter(e=>(!ticker||ticker===e.symbol)&&(!type||type===e.type||(type==='trades'&&e.trade!=null))&&
-    (!q||(q[0]!=='#'&&String(e.i)===q)||e.order===q.replace(/^#/,'')||e.newOrder===q.replace(/^#/,'')));
+    (!q||(q[0]!=='#'&&String(e.sourceOrdinal??e.i)===q)||e.order===q.replace(/^#/,'')||e.newOrder===q.replace(/^#/,'')));
   feedPage=0;
   if(follow) alignFeed();
   renderFeed();
@@ -497,7 +517,7 @@ function showScores(){
     metric('Intrinsic',counts.intrinsic,percent(counts.intrinsic),eligible,colors.down);
   const sym=$('simSymbol').value,outcome=$('outcome').value;
   scoreRows=scores.filter(s=>(!sym||sym===s.event.symbol)&&(!outcome||s.outcome===outcome));
-  $('simulation').querySelector('p').textContent='Full session · '+workers+' worker'+(workers===1?'':'s')+' · '+num(cost)+' ns per update · Locate modulo workers';
+  $('simulation').querySelector('p').textContent=(data.window?'Filtered clip · ':'Full session · ')+workers+' worker'+(workers===1?'':'s')+' · '+num(cost)+' ns per update · Locate modulo workers';
   simPage=0;renderScores();
 }
 function renderScores(){
@@ -529,19 +549,119 @@ $('modal').onclick=e=>{
   const r=e.target.getBoundingClientRect();
   if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom) hide();
 };
+// Keep positions in memory only. A timestamp alone cannot disambiguate tied messages.
+const bookmarks=[];
+$('navigateReplay').onclick=openNavigator;
+$('editLoop').onclick=openLoop;
+$('clearLoop').onclick=()=>{pause();loop=null;updateLoop();render()};
+function openLoop(){
+  const first=loop?.first??Math.max(1,Math.min(pos,events.length-1));
+  const last=loop?.last??Math.min(events.length,first+19);
+  const choices=bookmarks.map(b=>`<option value="${b.pos}">#${num(b.pos)} · ${esc(b.symbol)} · ${time(b.now,9)}</option>`).join('');
+  const field=(id,label,n)=>`<label for="${id}">${label} message</label>
+    <div class="position-line"><input class="search" id="${id}" inputmode="numeric" value="${n}">
+    <button type="button" data-current="${id}">Use current</button></div>
+    ${choices?`<select aria-label="${label} bookmark" data-pick="${id}"><option value="">Choose bookmark…</option>${choices}</select>`:''}`;
+  modal('Loop messages',`<form id="loopForm">
+    <p>Review each message in order, including both endpoints. At 1×, playback advances four messages a second regardless of recorded time.</p>
+    ${field('loopFirst','First',first)}${field('loopLast','Last',last)}
+    <p id="loopError" role="alert"></p>
+    <button class="primary" type="submit">Start loop</button></form>`);
+  all('[data-current]').forEach(b=>b.onclick=()=>{$(b.dataset.current).value=pos});
+  all('[data-pick]').forEach(s=>s.onchange=()=>{if(s.value)$(s.dataset.pick).value=s.value;s.value=''});
+  $('loopForm').onsubmit=e=>{
+    e.preventDefault();
+    const values=['loopFirst','loopLast'].map(id=>$(id).value.trim());
+    const [first,last]=values.map(Number);
+    if(!values.every(v=>/^[1-9]\d*$/.test(v))||first>=last||last>events.length){
+      setText('loopError','Enter two increasing message numbers from 1 to '+num(events.length)+'.');
+      return;
+    }
+    hide();
+    loop={first,last};
+    updateLoop();
+    seek(events[first-1].t,first);
+    toggle();
+  };
+  $('loopFirst').focus();
+}
+function openNavigator(){
+  modal('Go to replay position',`
+    <form id="positionForm">
+      <label for="positionInput">Message number or session time</label>
+      <div class="position-line"><input id="positionInput" class="search" autocomplete="off"
+        aria-describedby="positionHint positionError" value="${pos}"><button type="submit">Go</button></div>
+      <p id="positionHint">1–${num(events.length)} or HH:MM:SS with up to 9 decimal places.
+        Time selects the last message at or before that instant.</p>
+      <p id="positionError" role="alert"></p>
+    </form>
+    <button id="configureLoop">Loop messages… (L)</button>
+    <h3>Current position</h3>
+    <p>${esc(symbol)} · #${num(pos)} · ${time(now,9)}</p>
+    <button id="pinPosition" class="primary"></button>
+    <h3>Bookmarks <span id="pinCount"></span></h3>
+    <p>Cleared when you change sessions or reload.</p>
+    <div id="pins"></div>`);
+  $('configureLoop').onclick=openLoop;
+  const input=$('positionInput');
+  input.focus();
+  input.select();
+  $('positionForm').onsubmit=e=>{
+    e.preventDefault();
+    const value=input.value.trim();
+    if(/^#?[1-9]\d*$/.test(value)){
+      const n=Number(value.replace('#',''));
+      if(n<=events.length){hide();seek(events[n-1].t,n);return}
+    }
+    const match=/^([01]\d|2[0-3]):([0-5]\d):([0-5]\d)(?:\.(\d{1,9}))?$/.exec(value);
+    if(match){
+      const [,h,m,s,f='']=match;
+      const t=(3600*h+60*m+Number(s))*SEC+Number(f.padEnd(9,'0'));
+      if(t>=start&&t<=end){hide();seek(t);return}
+    }
+    setText('positionError',`Use a message from 1 to ${events.length} or a time from ${time(start,9)} to ${time(end,9)}.`);
+    input.focus();
+  };
+  function refresh(){
+    const saved=bookmarks.some(b=>b.pos===pos&&b.now===now&&b.symbol===symbol);
+    const pin=$('pinPosition');
+    pin.disabled=saved||bookmarks.length>=12;
+    pin.textContent=saved?'Position saved':pin.disabled?'Remove a bookmark to save another':'Save this position';
+    setText('pinCount',bookmarks.length+' / 12');
+    $('pins').replaceChildren();
+    for(const b of bookmarks){
+      const row=document.createElement('div'),restore=document.createElement('button'),remove=document.createElement('button');
+      restore.textContent=b.symbol+' · #'+num(b.pos)+' · '+time(b.now,9);
+      restore.onclick=()=>{
+        hide();
+        symbol=b.symbol;
+        $('instrument').value=symbol;
+        seek(b.now,b.pos);
+      };
+      remove.textContent='×';
+      remove.setAttribute('aria-label','Remove '+restore.textContent);
+      remove.onclick=()=>{bookmarks.splice(bookmarks.indexOf(b),1);refresh();input.focus()};
+      row.append(restore,remove);
+      $('pins').append(row);
+    }
+  }
+  $('pinPosition').onclick=()=>{bookmarks.unshift({now,pos,symbol});refresh();$('pins').querySelector('button').focus()};
+  refresh();
+}
 function details(fields) {
   return '<dl>'+Object.entries(fields).filter(([,v])=>v!=null).map(([k,v])=>'<dt>'+k+'</dt><dd>'+esc(v)+'</dd>').join('')+'</dl>';
 }
 function jump(e) {
   hide();
   if(e.symbol) {symbol=e.symbol;$('instrument').value=symbol}
+  if(loop&&(e.i<loop.first||e.i>loop.last)) loop=null;
   pos=e.i;now=e.t;book.seek(pos);
   go('replay');
 }
 function inspect(e) {
   const bytes=data.raw.slice(e.offset,e.offset+2+e.length);
   const clock=(route==='interference'?lab.activeRun():sim).timing.get(e.i);
-  const info=details({'Source ordinal':num(e.i),'Exchange time':time(e.t,9),'Event':e.detail,
+  const info=details({'Source ordinal':num(e.sourceOrdinal??e.i),'Exchange time':time(e.t,9),'Event':e.detail,
     Symbol:e.symbol,'Stock locate':e.loc,'Tracking number':e.tracking,'Order ID':e.order,'New ID':e.newOrder,
     Side:e.side==='B'?'Buy':e.side==='S'?'Sell':null,Size:e.qty,Price:e.price!=null?'$'+money(e.price):null,
     'Remaining shares':e.job?(e.after?.qty??0):null,'Best bid after':e.bid!=null?money(e.bid):null,
@@ -568,7 +688,7 @@ function explain(s) {
     '<div class="orders queue">'+last.map(a=>'<button data-prior="'+a.e.i+'"><span>#'+a.e.i+' '+esc(a.e.symbol)+'</span><span>'+roles[a.role]+' · '+num(a.remaining)+' ns</span></button>').join('')+'</div>':
     '<p>The worker was idle when this message arrived.</p>';
   const remove=period.rivals.size?'<h3>Remove one competing symbol</h3><label class="choice"><select id="rival" aria-label="Rival symbol"></select><i>'+icon('down')+'</i></label><p id="impact"></p>':'';
-  modal(e.symbol+' · '+outcomes[s.outcome],'<p>'+summary[s.outcome]+'</p>'+details({'Barrier ordinal':num(e.i),'Barrier time':time(e.t,9),'Next price change':s.next?time(s.next.t,9):undefined,'Censor reason':s.reason,
+  modal(e.symbol+' · '+outcomes[s.outcome],'<p>'+summary[s.outcome]+'</p>'+details({'Barrier ordinal':num(e.sourceOrdinal??e.i),'Barrier time':time(e.t,9),'Next price change':s.next?time(s.next.t,9):undefined,'Censor reason':s.reason,
     'Bid / ask':money(s.bid)+' / '+money(s.ask),'Added delay':num(s.delay)+' ns','Service cost':num(sim.cost)+' ns'})+
     bar('Shared latency',s.finish-e.t,colors.purple)+bar('Isolated latency',s.own-e.t,colors.up)+(l?bar('Lifetime',l,'#b5bdd5'):'')+
     '<p>Latency includes queue wait and processing. Finishing exactly at the deadline counts as late.</p>'+queue+remove+'<button class="primary" id="jump">Replay to this quote</button>');
@@ -600,7 +720,8 @@ for (const id of ['ledger','recent','scores']){
   $(id).onkeydown=e=>{if(e.key==='Enter') e.target.click()};
 }
 $('help').onclick=()=>modal('Workspace guide',
-  '<h3>Replay a session</h3><p>Select a sample or import a local file. Press Space to play or pause and use ← or → to move one message at a time. The purple timeline shows event density. Drag it to seek. The samples open partway through the session.</p>'+
+  '<h3>Explore the dashboard</h3><p>Choose book updates or a miss type. The busiest interval is selected first. Use the left and right arrows on the bars to change intervals. Replay opens the first matching message. Select a quote outcome to inspect its simulation rows. Max added delay is the largest shared finish minus isolated finish across all updates for that instrument. Save summary downloads full-session JSON, including symbols and timings, regardless of search filters.</p>'+
+  '<h3>Replay a session</h3><p>Select a sample or import a local file. Press G to jump by message number or time and save temporary bookmarks. Press Space to play or pause and use ← or → to move one message at a time. The purple timeline shows event density. Drag it to seek. The samples open partway through the session.</p>'+
   '<h3>Read the chart and book</h3><p>Bars group reported trades by exchange time. Volume counts executed shares from E, printable C and P messages, without later trade corrections. The change is relative to the first print. Depth shows up to eight aggregated price levels per side. Total accumulates shares from the best price outward.</p>'+
   '<h3>Inspect the feed</h3><p>Select a row to see its ITCH bytes and jump to the book immediately after that message. The inspector covers the full session. Select a price level in the book to inspect live orders and follow an ID into the feed. Some administrative messages have header details only.</p>'+
   '<h3>Quote visibility</h3><p>Under Simulation, choose Compare quote rules to test tied arrivals, size changes and censored observations on generated books. Select a group to inspect its jobs and follow each rule to its next deadline.</p>'+
@@ -621,40 +742,41 @@ $('import').onclick=()=>{
   modal('Import a local session','<p>Choose an authorized, length-prefixed ITCH 5.0 file or a gzip archive. Include the full session from start to end of messages, with market open and close.</p><h3>Viewer limits</h3><p>Up to 3 MiB compressed and decompressed, 50,000 messages and 1,024 symbols. Use the native tools for larger sessions.</p><p>Your file stays in this browser. The current session will be replaced only after validation.</p><button class="primary" id="choose">Choose file</button>');
   $('choose').onclick=()=>$('file').click();
 };
-async function readFile(file) {
+async function readFile(file,signal) {
+  if(!file.size) throw Error('Empty file. Choose a nonempty ITCH session.');
   if(file.size>TT.maxBytes) throw Error('File exceeds 3 MiB.');
-  const raw=new Uint8Array(await file.arrayBuffer());
-  if(raw[0]!==31||raw[1]!==139) return raw;
-  if(!globalThis.DecompressionStream) throw Error('Open the uncompressed file in this browser.');
-  const reader=file.stream().pipeThrough(new DecompressionStream('gzip')).getReader();
-  const result=new Uint8Array(TT.maxBytes);
-  let length=0;
-  while(true){
-    const {value,done}=await reader.read();
-    if(done) return result.slice(0,length);
-    if(length+value.length>result.length){
-      await reader.cancel();
-      throw Error('Inflated stream exceeds 3 MiB.');
-    }
-    result.set(value,length);
-    length+=value.length;
-  }
+  const head=new Uint8Array(await file.slice(0,2).arrayBuffer());
+  signal?.throwIfAborted();
+  if(head[0]===31&&head[1]===139) return TT.inflate(file,TT.maxBytes,signal);
+  return new Uint8Array(await file.arrayBuffer());
 }
+let importing;
 $('file').onchange=async e=>{
   const file=e.target.files[0];
   e.target.value='';
   if(!file) return;
-  const button=$('choose');button.disabled=true;
+  const button=$('choose');
+  if(!button || !$('modal').open) return;
+  importing?.abort();
+  const request=importing=new AbortController();
+  const cancel=()=>request.abort();
+  $('modal').addEventListener('close',cancel,{once:true});
+  button.disabled=true;
+  button.textContent='Checking file…';
   try{
-    const raw=await readFile(file);
+    const raw=await readFile(file,request.signal);
+    request.signal.throwIfAborted();
     if(!$('modal').open||button!==$('choose')) return;
     load(raw,file.name,null);
     hide();
   }catch(err){
-    if(button!==$('choose')||!$('modal').open) return;
+    if(request.signal.aborted||button!==$('choose')||!$('modal').open) return;
     hide();setText('notice','Import failed. '+err.message+' The previous session is still open.');
     $('notice').hidden=false;
-  }finally{button.disabled=false}
+  }finally{
+    $('modal').removeEventListener('close',cancel);
+    if(importing===request){importing=null;button.disabled=false;button.textContent='Choose file'}
+  }
 };
 function download(name,bytes,type) {
   const url=URL.createObjectURL(new Blob([bytes],{type}));
@@ -662,22 +784,32 @@ function download(name,bytes,type) {
   setTimeout(()=>URL.revokeObjectURL(url),10000);
 }
 $('export').onclick=()=>{
-  modal('Export current session','<button id="saveData" class="option"><b>ITCH session · .bin</b><p>All '+num(events.length)+' original framed messages, uncompressed.</p></button><button id="saveScores" class="option"><b>Simulation results · .json</b><p>Complete modeled timings and quote outcomes at '+sim.workers+' workers and '+num(sim.cost)+' ns per job.</p></button><button id="saveDepth" class="option"><b>Book snapshot · .csv</b><p>All visible price levels for '+esc(symbol)+' at ordinal '+num(pos)+'.</p></button>');
+  modal('Export current session','<button id="saveData" class="option"><b>ITCH session · .bin</b><p>All '+num(events.length)+' original framed messages, uncompressed.</p></button><button id="saveScores" class="option"><b>Simulation results · .json</b><p>Complete modeled timings and quote outcomes at '+sim.workers+' workers and '+num(sim.cost)+' ns per job.</p></button><button id="saveDepth" class="option"><b>Book snapshot · .csv</b><p>All visible price levels for '+esc(symbol)+' at ordinal '+num(events[pos-1].sourceOrdinal??pos)+'.</p></button>');
+  $('saveData').hidden=!!data.window;
   $('saveData').onclick=()=>{download('session.bin',data.raw,'application/octet-stream');hide()};
   $('saveScores').onclick=async()=>{
-    const input=data.raw,exported=sim,source=sessionID;
+    const input=data.raw,exported=sim,source=sessionID,clip=data.window;
     hide();
     const sha=globalThis.crypto?.subtle?[...new Uint8Array(await crypto.subtle.digest('SHA-256',input))].map(b=>b.toString(16).padStart(2,'0')).join(''):null;
-    download('simulation.json',JSON.stringify({schema:'viewer-v1',mode:'fixed_service_fifo',sample:source,source_sha256:sha,
+    download('simulation.json',JSON.stringify({schema:clip?'viewer-window-v1':'viewer-v1',window:clip,mode:'fixed_service_fifo',sample:source,source_sha256:sha,
       worker_rule:'locate_modulo',workers:exported.workers,cost_ns:exported.cost,jobs:[...exported.timing],quotes:exported.scores}),'application/json');
   };
   $('saveDepth').onclick=()=>{
     const d=book.depth(symbol),rows=['ordinal,time_ns,side,price_ticks,shares'];
-    for(const side of ['bids','asks']) for(const [price,q] of d[side]) rows.push([pos,events[pos-1].t,side,price,q].join(','));
+    for(const side of ['bids','asks']) for(const [price,q] of d[side]) rows.push([events[pos-1].sourceOrdinal??pos,events[pos-1].t,side,price,q].join(','));
     download('book-'+symbol.replace(/[^A-Za-z0-9.-]/g,'_')+'.csv',rows.join('\n')+'\n','text/csv');
     hide();
   };
 };
+const dashboard=TTDashboard.view({$,esc,num,time,table,pager,pageSize,download,jump,
+  settings(outcome='',ticker='') {
+    $('workers').value=sim.workers;
+    $('cost').value=sim.cost;
+    $('simSymbol').value=ticker;
+    $('outcome').value=outcome;
+    go('simulation');
+  }
+});
 const visibility=TTVisibilityView({$,esc,num,money,time,go,table,pager,pageSize,outcomes,download});
 const calendar=TTCalendarView({$,esc,num,go,table,readFile,download,profile(detail,input,index){
   const {run,data,placement,changes}=detail;
@@ -688,5 +820,12 @@ const rivalView=TTRivalView({$,esc,num,go,table,download});
 const lab=TTWorkspace({rivalView,$,esc,num,time,go,inspect,jump,sample,download,readFile,table,outcomes,
   simulation:()=>sim});
 const evidence=TTEvidence({$,esc,num,table,download});
+const market=globalThis.TT_DAY ? TTMarket({$,go,money,num,time,download,show(raw,label,result,ticker){
+  load(raw,label,null,result);
+  symbol=ticker;
+  $('instrument').value=symbol;
+  go('replay');
+}}) : null;
+if(market&&!location.hash) history.replaceState(null,'','#market');
 sample(TICK_SAMPLES[0]);
 })();

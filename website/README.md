@@ -4,6 +4,15 @@ Open [index.html](index.html) in a modern browser, or run `python3 -B website/bu
 
 To rebuild the full offline app, native measurements, reproducible studies and private review ZIP from scratch, follow the [local infrastructure guide](../tools/WORKSPACE.md). It includes one-command builds, verification and recovery.
 
+## Explore the session dashboard
+
+Choose **Dashboard** or open [the session dashboard](index.html#dashboard). Replay remains the start page. The dashboard covers the entire loaded session regardless of the playback position. Its outcomes follow the last applied simulation settings.
+
+- Switch the activity chart between book updates, recoverable misses and intrinsic misses. Misses are grouped by the time the quote was created. Use the arrow keys on a bar or the slider on a small screen. Replay opens the first matching message in that interval.
+- Select an outcome to inspect its simulation rows. Worker load counts updates assigned to each worker. The instrument table shows maximum added delay across all updates for each symbol, in nanoseconds.
+- Search or rank instruments and jump to their first missed quote or first update. Save summary exports local JSON with all symbols and intervals, including filtered-out rows. Keep exports from private sessions private.
+- Verify with `node website/check_dashboard.cjs`. With Playwright installed, run `node website/check_dashboard_browser.cjs website/index.html build/TickTangle.html` after bundling.
+
 ## Try a queue experiment
 
 1. Choose **Queue burst** from the session menu. Press Space to play or pause, drag the waveform to seek, and use the arrow keys for a single message. The generated examples begin 100 seconds into a 140-second session. Restart returns to the first message.
@@ -315,3 +324,56 @@ In a full private build, choose **Hardware → Inspect queue timeline**. The rou
 A due time moves a job from **Not due** to **Awaiting dispatch**. The first producer attempt starts **Preparing**. The pre-publication timestamp starts **Handoff**, which includes publication and the wait for a worker. **In service** starts with the worker and ends at **Finished**. A transition exactly at the cursor has occurred. Pending means due and unfinished. For example, a job due at −1 ns and first attempted at +2 ns is awaiting dispatch at zero.
 
 Only warm-up jobs appear, even when their finishes extend into the measurement interval. Handoff cannot identify exact queue occupancy, time spent descheduled or a hardware cause. Pair numbers identify repeat order. Each trial has its own time origin. These local measurements use full probes and generated inputs.
+
+### Import recovery and offline builds
+
+A rejected import leaves the active replay available. Switching sessions cancels a pending import. If a gzip file fails, check its decompressed size and integrity before retrying. The ordinary import limit is 3 MiB after decompression. The larger checkpoint format is reserved for embedded replay windows.
+
+From the repository root, run the following checks. The last command requires Playwright with Chromium.
+
+```sh
+node website/check_window.cjs
+node website/check_reliability.cjs
+python3 -B website/check_bundle_failures.py
+node website/check_import_recovery.cjs website/index.html
+```
+
+The bundler writes and flushes a temporary file beside the destination before replacing it. A failed write leaves the previous app available.
+
+### Touch and browser compatibility
+
+On small screens the playback buttons have 44 px tap targets. At 500 px and below the clock and event counter share a separate line. Keyboard users can see the focused timeline.
+
+With Playwright and the corresponding engines installed locally, run these checks from the repository root. They open local files and reject external requests. Pass the path to a standalone demo as a second argument after website/index.html to check both versions.
+
+```sh
+for engine in chromium webkit; do
+  for check in touch_browser import_recovery dashboard_browser browser; do
+    TICKTANGLE_BROWSER="$engine" node "website/check_$check.cjs" website/index.html || exit 1
+  done
+done
+```
+
+These four checks default to Chromium. The touch test simulates taps at widths from 320 to 760 CSS pixels. It does not reproduce a physical phone, mobile operating system or browser chrome.
+
+### Revisit a replay position
+
+In Market replay or Feed inspector, press **G** or select **Go to** beside the clock. Opening the dialog pauses playback.
+
+- Enter a one-based message number such as `5310` or `#5310`. This counts every message in the current session or clip, independent of feed filters.
+- For session time, enter `HH:MM:SS` with an optional fractional part of up to nine digits. The book includes every message up to and including that time. If messages share a timestamp, use the message number to stop partway through them.
+- Select **Save this position** to keep the clock, message number and instrument together. Select a bookmark to return or use × to remove it. Up to 12 positions stay in memory until a session loads successfully or the page reloads. Bookmarks are excluded from exports.
+
+Run `node website/check_positions_browser.cjs website/index.html` with the same local browser setup as the touch checks.
+
+### Review a burst on repeat
+
+In Market replay or Feed inspector press **L**, or use **Go to / Loop → Loop messages**. Set first and last message numbers by typing, choosing a bookmark or using the current position. The default range starts at the current message when possible and includes up to 20 messages. Choose **Start loop**.
+
+- The range includes both endpoints. The green timeline marker shows the time span. Select the range label to edit it.
+- The loop advances one message at a time, even when several messages share a timestamp. At 1× the target is four messages per second. Faster settings are limited by rendering speed. The replay clock continues to show recorded session time.
+- Pause to inspect the book. Previous and Next wrap around the endpoints. Restart returns to the first selected message. Feed filters only affect which rows appear.
+- **End loop** pauses at the current message. Seeking outside the range or loading a new session also clears the loop. Press Play after exiting to resume ordinary time-based replay.
+- A loop changes playback only. Dashboard totals and exports still cover the entire loaded session or clip.
+
+Run `node website/check_loop_browser.cjs website/index.html` with the local browser setup above.

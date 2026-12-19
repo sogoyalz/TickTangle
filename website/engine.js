@@ -14,6 +14,38 @@ globalThis.TT = (() => {
   function check(condition, reason) {
     if (!condition) throw new Error(reason);
   }
+  // Stop decompression as soon as the output budget is exhausted.
+  async function inflate(blob,limit,signal) {
+    check(Number.isSafeInteger(limit)&&limit>0&&limit<=64*1024*1024,'Invalid decompression limit');
+    check(globalThis.DecompressionStream,'This browser cannot open gzip data. Use an uncompressed file or a current browser.');
+    signal?.throwIfAborted();
+    const reader=blob.stream().pipeThrough(new DecompressionStream('gzip'),{signal}).getReader();
+    const chunks=[];
+    let size=0;
+    try {
+      for(;;) {
+        const {value,done}=await reader.read();
+        signal?.throwIfAborted();
+        if(done) break;
+        size+=value.byteLength;
+        if(size>limit) {
+          await reader.cancel();
+          throw new RangeError('Inflated stream exceeds '+limit/1048576+' MiB.');
+        }
+        chunks.push(value);
+      }
+    } catch(error) {
+      signal?.throwIfAborted();
+      if(error instanceof RangeError) throw error;
+      throw Error('Invalid or incomplete gzip stream. Check the file and retry.');
+    } finally {
+      reader.releaseLock();
+    }
+    const result=new Uint8Array(size);
+    let offset=0;
+    for(const chunk of chunks){result.set(chunk,offset);offset+=chunk.length}
+    return result;
+  }
   function levels() {
     return {B:new Map(), S:new Map()};
   }
@@ -24,11 +56,66 @@ globalThis.TT = (() => {
     if (q) side.set(order.price, q);
     else side.delete(order.price);
   }
+  // One chart cursor per loaded session. Only the selected interval and
+  // symbol retain history. Undo restores the exact partial candle on rewind.
+  function chartCursor(events) {
+    let index=0, symbol, width, series=[], undo=[], histogram;
+    function candles(end, selected, interval) {
+      check(Number.isInteger(end) && end>=0 && end<=events.length, 'Invalid chart cursor');
+      check(Number.isSafeInteger(interval) && interval>0, 'Invalid chart interval');
+      if (symbol!==selected || width!==interval) {
+        index=0; symbol=selected; width=interval; series=[]; undo=[];
+      }
+      while (index>end) {
+        const e=events[--index];
+        if (e.symbol!==symbol || e.trade==null) continue;
+        const previous=undo.pop();
+        if (previous) series[series.length-1]=previous;
+        else series.pop();
+      }
+      while (index<end) {
+        const e=events[index++];
+        if (e.symbol!==symbol || e.trade==null) continue;
+        const t=Math.floor(e.t/width)*width;
+        const last=series.at(-1);
+        if (!last || last.t!==t) {
+          undo.push(null);
+          series.push({t,o:e.trade,h:e.trade,l:e.trade,c:e.trade,v:e.qty});
+        } else {
+          undo.push(last);
+          series[series.length-1]={t,o:last.o,h:Math.max(last.h,e.trade),
+            l:Math.min(last.l,e.trade),c:e.trade,v:last.v+e.qty};
+        }
+      }
+      // Borrowed view, valid until the next seek.
+      return series;
+    }
+    function activity(count) {
+      check(Number.isInteger(count) && count>0, 'Invalid activity width');
+      if (histogram?.bins.length===count) return histogram;
+      const bins=new Uint32Array(count);
+      const start=events[0].t, duration=Math.max(1,events.at(-1).t-start);
+      let peak=1;
+      for (const e of events) {
+        const bucket=Math.min(count-1,Math.floor(count*(e.t-start)/duration));
+        peak=Math.max(peak,++bins[bucket]);
+      }
+      histogram={bins,peak};
+      return histogram;
+    }
+    return {candles,activity};
+  }
   // Reversible level deltas make backward stepping exact, including replacements.
   function cursor(session) {
     let index = 0;
     const books = new Map(session.symbols.map(s => [s, levels()]));
     const live = new Map(session.symbols.map(s => [s, new Map()]));
+    for(const [symbol,orders] of session.checkpoint||[]) {
+      for(const [id,order] of orders) {
+        live.get(symbol).set(id,order);
+        adjust(books.get(symbol),order,1);
+      }
+    }
     function move(e, dir) {
       if (!e.job) return;
       const orders = live.get(e.symbol);
@@ -78,6 +165,46 @@ globalThis.TT = (() => {
   // Optional observation hooks expose scalars only. They cannot replace a
   // primary barrier, change the live orders or modify the eligibility mask.
   function decode(raw,observer=null) {
+    return parseStream(raw,observer,null);
+  }
+  // Only the private packager uses this path. A regular import must still
+  // provide a complete ITCH session. No fabricated messages enter the feed.
+  function decodeWindow(raw,clip) {
+    check(clip && Array.isArray(clip.ordinals) && clip.ordinals.length<=maxEvents &&
+      Number.isSafeInteger(clip.begin) && clip.begin>=0 && Number.isSafeInteger(clip.end) &&
+      clip.begin<clip.end && clip.end<=86400000000000,'Invalid window');
+    return parseStream(raw,null,clip);
+  }
+  function snapshot(rows) {
+    check(Array.isArray(rows)&&rows.length>0&&rows.length<=1024,'Invalid book count');
+    const directory=new Map(),symbols=new Set();
+    let total=0;
+    for(const row of rows) {
+      check(row && Object.keys(row).length===5,'Unexpected checkpoint fields');
+      const {loc,name,state,halt,orders}=row;
+      check(Number.isInteger(loc)&&loc>0&&loc<=65535&&!directory.has(loc)&&
+        typeof name==='string'&&/^[ -~]{1,8}$/.test(name)&&name.trimEnd()===name&&!symbols.has(name)&&
+        ['H','P','Q','T'].includes(state)&&['T','H'].includes(halt)&&Array.isArray(orders),'Invalid checkpoint');
+      symbols.add(name);
+      const stock={name,padded:name.padEnd(8),state,halt:halt==='H',trading:state==='T',
+        orders:new Map(),keys:{B:[],S:[]},levels:levels()};
+      total+=orders.length;
+      check(total<=1000000,'Checkpoint exceeds one million resting orders');
+      for(const entry of orders) {
+        check(Array.isArray(entry)&&entry.length===4,'Invalid checkpoint order fields');
+        const [id,side,qty,price]=entry;
+        check(typeof id==='string'&&/^(0|[1-9][0-9]{0,19})$/.test(id)&&BigInt(id)<=0xffffffffffffffffn&&
+          !stock.orders.has(id)&&['B','S'].includes(side)&&Number.isInteger(qty)&&qty>0&&qty<=0xffffffff&&
+          Number.isInteger(price)&&price>=0&&price<=0xffffffff,'Invalid checkpoint order');
+        const order={side,qty,price};
+        stock.orders.set(id,order);
+        updateLevel(stock,order,1);
+      }
+      directory.set(loc,stock);
+    }
+    return directory;
+  }
+  function parseStream(raw,observer,clip) {
     check(raw instanceof Uint8Array && raw.length && raw.length <= maxBytes,'Expected a nonempty ITCH stream up to 3 MiB');
     const view = new DataView(raw.buffer,raw.byteOffset,raw.byteLength);
     const events=[], stocks=new Map(), names=new Set(), versions=[], jobs=[];
@@ -108,6 +235,18 @@ globalThis.TT = (() => {
       if (s.active && !active) boundary(s,'nontrading');
       s.active=active;
     }
+    const checkpoint=new Map();
+    if(clip) {
+      phase=2;
+      for(const [loc,s] of snapshot(clip.initial)) {
+        stocks.set(loc,s);
+        names.add(s.name);
+        checkpoint.set(s.name,new Map(s.orders));
+        eligibility(s,clip.begin);
+        const bid=s.keys.B[0],ask=s.keys.S[0];
+        if(s.active && bid && ask && bid<ask) s.last={bid,ask};
+      }
+    }
     function parse() {
       const i=events.length+1;
       check(i<=maxEvents,'The local viewer supports up to 50,000 messages');
@@ -123,6 +262,12 @@ globalThis.TT = (() => {
       check(phase<5 && (phase>=0 || type==='S'),'Expected one session starting at S/O');
       const s=stocks.get(loc);
       const e={i,type,t,loc,offset,length,tracking:view.getUint16(p+3),symbol:s?.name};
+      if(clip) {
+        const ordinal=clip.ordinals[i-1];
+        check(s && 'AFECXDUHhQP'.includes(type) && t>=clip.begin && t<clip.end &&
+          Number.isSafeInteger(ordinal)&&ordinal>(i===1?0:clip.ordinals[i-2]),'Invalid clip record');
+        e.sourceOrdinal=ordinal;
+      }
       if (type==='S') {
         const next='OSQMEC'.indexOf(char(11));
         check(!loc && next>phase && (phase>=0 || next===0),'Invalid system event sequence');
@@ -142,6 +287,7 @@ globalThis.TT = (() => {
         check(s && stockName(type==='Q'?19:11)===s.padded,'Boundary stock does not match the directory');
         if (type==='H') {
           check('HPQT'.includes(char(19)),'Unknown trading state');
+          s.state=char(19);
           s.trading=char(19)==='T';
           e.detail={H:'Halted',P:'Paused',Q:'Quotes only',T:'Trading'}[char(19)];
           eligibility(s,t);
@@ -214,14 +360,28 @@ globalThis.TT = (() => {
       try { parse(); }
       catch (error) { throw new Error('Message '+(events.length+1)+' · '+error.message); }
     }
-    check(opened && closed && phase===5,'Session requires market open, market close and end of messages');
+    if(clip) {
+      const expected=snapshot(clip.terminal);
+      check(clip.ordinals.length===events.length&&expected.size===stocks.size,'Incomplete window');
+      for(const [loc,s] of stocks) {
+        const target=expected.get(loc);
+        check(target && s.name===target.name && s.state===target.state && s.halt===target.halt &&
+          s.orders.size===target.orders.size,'Terminal book mismatch');
+        for(const [id,order] of target.orders) {
+          const actual=s.orders.get(id);
+          check(actual && actual.qty===order.qty && actual.price===order.price &&
+            actual.side===order.side,'Terminal order mismatch');
+        }
+      }
+    } else check(opened && closed && phase===5,'Session requires market open, market close and end of messages');
     check(stocks.size && jobs.length,'No displayed order updates in session');
     for (const item of stocks.values()) {
       flush(item);
       boundary(item,'session_end');
     }
     versions.sort((a,b)=>a.event.i-b.event.i);
-    return {raw,events,versions,jobs,symbols:[...names]};
+    return {raw,events,versions,jobs,symbols:[...names],
+      ...(clip?{checkpoint,window:{begin:clip.begin,end:clip.end}}:{})};
   }
   function simulate(session, workers, cost, owners=null) {
     check([1,2,4,8].includes(workers) && Number.isInteger(cost) && cost>=1 && cost<=1000000,'Invalid simulation settings');
@@ -278,5 +438,5 @@ globalThis.TT = (() => {
     }
     return {ahead,rivals,without:loc=>remove(new Set([loc])),remove,begin:arrival};
   }
-  return {decode,cursor,simulate,busyPeriod,layouts,maxBytes,maxEvents};
+  return {inflate,decode,decodeWindow,cursor,chartCursor,simulate,busyPeriod,layouts,maxBytes,maxEvents};
 })();

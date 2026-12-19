@@ -4,6 +4,7 @@
 #include "ticktangle/spsc_ring.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <exception>
@@ -46,7 +47,14 @@ struct ReplayWorker {
 
 std::vector<OrderBook*> route_books(const InitializedReplayWindow& window,
                                     std::map<std::uint16_t, OrderBook>& books) {
-    std::map<std::uint16_t, std::size_t> owners;
+    // A locate is 16 bits. Allocate only touched pages, and resolve each
+    // book once against this trial's clone before starting any workers.
+    struct Route {
+        OrderBook* book = nullptr;
+        std::size_t worker = 0;
+    };
+    using Page = std::array<Route, 256>;
+    std::array<std::unique_ptr<Page>, 256> pages{};
     std::vector<OrderBook*> routed;
     routed.reserve(window.jobs.size());
     std::uint64_t previous_due = 0;
@@ -61,15 +69,19 @@ std::vector<OrderBook*> route_books(const InitializedReplayWindow& window,
             throw std::invalid_argument("native replay job has an invalid worker");
         }
         const auto locate = job.delta.header.stock_locate;
-        const auto book = books.find(locate);
-        if (book == books.end()) {
-            throw std::invalid_argument("native replay job has no initialized book");
-        }
-        const auto [owner, inserted] = owners.try_emplace(locate, job.worker);
-        if (!inserted && owner->second != job.worker) {
+        auto& page = pages[locate >> 8];
+        if (!page) page = std::make_unique<Page>();
+        auto& route = (*page)[locate & 255];
+        if (!route.book) {
+            const auto book = books.find(locate);
+            if (book == books.end()) {
+                throw std::invalid_argument("native replay job has no initialized book");
+            }
+            route = {&book->second, job.worker};
+        } else if (route.worker != job.worker) {
             throw std::invalid_argument("native replay book has multiple workers");
         }
-        routed.push_back(&book->second);
+        routed.push_back(route.book);
     }
     return routed;
 }
