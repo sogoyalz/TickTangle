@@ -28,7 +28,7 @@ def restore(check_only):
             continue
         rel = path.relative_to(base)
         if rel.parts[0] == 'product34':
-            rel = Path('product34-1.0.2', *rel.parts[1:])
+            rel = Path('product34-1.0.5', *rel.parts[1:])
         target = build / rel
         content = path.read_bytes()
         if path.suffix == ".private-in":

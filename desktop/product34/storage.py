@@ -41,11 +41,14 @@ def run(db,a):
   c.execute('create table if not exists items(id integer primary key autoincrement,name text unique,payload text,created int)')
   c.execute('create table if not exists settings(id integer primary key,history int)')
   c.execute('begin immediate')
-  enabled=bool(c.execute('select coalesce(max(history),0) from settings').fetchone()[0])
+  # Only one explicit opt-in is valid, even after partial settings corruption.
+  enabled=c.execute("""select count(*)=1 and count(case when id=1 and
+      typeof(history)='integer' and history=1 then 1 end)=1 from settings""").fetchone()[0]==1
   if op=='history':
    require(type(a['on'])==bool)
    enabled=a['on']
-   c.execute('insert or replace into settings values(1,?)',(enabled,))
+   c.execute('delete from settings')
+   c.execute('insert into settings values(1,?)',(enabled,))
   elif op=='clear':c.execute('delete from items where name is null')
   elif op=='delete':
    require(type(a['id'])==int)
@@ -56,7 +59,8 @@ def run(db,a):
     require(type(a['name'])==str)
     name=a['name'].strip()
     require(0<len(name)<=64 and name.isprintable())
-    if c.execute('select 1 from items where name=?',(name,)).fetchone():raise ValueError('Name already exists')
+    if op=='rename':require(type(a['id'])==int)
+    if c.execute('select 1 from items where name=? and id!=?',(name,a['id'] if op=='rename' else -1)).fetchone():raise ValueError('Name already exists')
    if op=='rename':
     require(type(a['id'])==int)
     require(c.execute('update items set name=? where id=? and name is not null',(name,a['id'])).rowcount==1)
@@ -68,4 +72,18 @@ def run(db,a):
     c.execute('insert into items(name,payload,created) values(?,?,?)',(name,data,int(time.time())))
     c.execute('delete from items where id in (select id from items where name is null order by id desc limit -1 offset 20)')
   else:require(op=='list')
-  return dict(enabled=enabled,items=[dict(id=i,name=n,value=json.loads(p),created=t) for i,n,p,t in c.execute('select * from items order by id desc')])
+  items=[]
+  invalid=0
+  for i,name,raw,created in c.execute('select id,cast(name as blob),cast(payload as blob),case when typeof(created)=\'integer\' then created end from items order by id desc'):
+   try:
+    if name is not None:
+     name=name.decode('utf8')
+     require(0<len(name)<=64 and name.isprintable())
+    require(type(created)==int and created>=0 and type(raw)==bytes)
+    value=json.loads(raw.decode('utf8'))
+    validate(value)
+   except (ValueError,TypeError,KeyError,RecursionError):
+    invalid+=1
+    continue
+   items.append(dict(id=i,name=name,value=value,created=created))
+  return dict(enabled=enabled,items=items,invalid_count=invalid)

@@ -1,3 +1,4 @@
+#include "ticktangle/measurement_clock.hpp"
 #include "ticktangle/clock_probe.hpp"
 
 #include <algorithm>
@@ -10,7 +11,7 @@
 namespace ticktangle {
 namespace {
 
-using Clock = std::chrono::steady_clock;
+using Clock = ticktangle::MeasurementClock;
 
 std::uint64_t elapsed_ns(Clock::time_point first, Clock::time_point last) {
     return static_cast<std::uint64_t>(

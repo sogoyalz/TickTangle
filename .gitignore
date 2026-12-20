@@ -79,7 +79,10 @@ cmake-build-*/
 
 # Local audit findings and operator-specific installation records
 /PROJECT_AUDIT.md
+/FINAL_ENGINEERING_AUDIT.md
+/FINAL_REMEDIATION_REPORT.md
 **/desktop-local.json
 **/release.json
 **/sources.json
 *.tar.*
+/RELEASE_CANDIDATE_VERIFICATION.md

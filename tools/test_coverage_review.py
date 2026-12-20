@@ -85,3 +85,19 @@ class ProfileChecks(unittest.TestCase):
         data["functions"].append(fn)
         with self.assertRaises(ValueError):
             review.coverage(data)
+
+
+class Repeatability(unittest.TestCase):
+    def test_changed_branch_coordinates(self):
+        import json
+        from coverage_repeat import compare
+        with tempfile.TemporaryDirectory() as directory:
+            folders = [Path(directory)/name for name in ('a','b')]
+            for folder in folders:
+                folder.mkdir()
+                (folder/'differences.json').write_text('[]')
+                record=dict(checker_sha256='checker',ignored='',counter_shape=folder.name,
+                            reconciled_counters=4,raw_profiles={folder.name:'x'})
+                (folder/'review.json').write_text(json.dumps(record))
+            with self.assertRaisesRegex(ValueError,'scope'):
+                compare(*folders)

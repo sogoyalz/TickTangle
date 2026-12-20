@@ -1,4 +1,4 @@
-# TickTangle 1.0.2 · Private Mac edition
+# TickTangle 1.0.5 · Private Mac edition
 
 Open Open-TickTangle.command in this folder. Keep Terminal open. Stop with Control-C. Only run one launcher at a time. The browser connects to a temporary loopback address. Reopen through the launcher after stopping it.
 
@@ -11,7 +11,7 @@ Open Open-TickTangle.command in this folder. Keep Terminal open. Stop with Contr
 
 ## Local files and recovery
 
-The application lives in TickTangle/build/product34-1.0.2. It requires this Mac's system Python 3, the installed native reader, the existing product26 indexes and product29 workspace directory. It uses product29/workspace.sqlite for saved views and optional recent history. History starts off. Clear history removes recent entries only. Workspace metadata is local plaintext. Protect the account and private files. The application includes historical content and must stay private.
+The application lives in TickTangle/build/product34-1.0.5. It requires this Mac's system Python 3, the installed native reader, the existing product26 indexes and product29 workspace directory. It uses product29/workspace.sqlite for saved views and optional recent history. History starts off. Clear history removes recent entries only. Workspace metadata is local plaintext. Protect the account and private files. The application includes historical content and must stay private.
 
 A launch checks application hashes, metadata, catalog bindings, index sizes and activity tables. Selected ranges and compressed blocks are checked on demand. The integrity checks detect accidental changes. They do not establish provider authenticity. If a check fails, restore matching files. Never regenerate hashes to silence an error.
 

@@ -28,7 +28,7 @@ PRIVATE = re.compile(
 
 def inspect(name, data):
     lower = name.lower()
-    if lower == 'project_audit.md' or (lower.endswith('.json') and name not in {
+    if lower in {'project_audit.md','final_engineering_audit.md','final_remediation_report.md','release_candidate_verification.md'} or (lower.endswith('.json') and name not in {
         'CMakePresets.json','configs/placement.synthetic.lock.json',
         'docs/remediation/inventory.template.json'
     }):

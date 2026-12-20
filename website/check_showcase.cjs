@@ -37,9 +37,16 @@ const url=require('node:url').pathToFileURL(require('node:path').resolve(__dirna
    await page.locator('a[href="workspace.html#'+id+'"]').first().click();
    await page.waitForSelector('#'+id);
    if(id==='replay'){
+    await page.click('#session');
+    await page.click('[data-id="burst"]');
     await page.click('#play');
     await page.click('.brand');
     await page.waitForSelector('#tour');
+    await page.click('#tour a[href$="#dashboard"]');
+    await page.waitForSelector('#dashboard');
+    assert.equal(await page.textContent('#sessionName'),'Queue burst');
+    await page.goto(url+'?sample=unknown');
+    assert.equal(await page.getAttribute('.preview','href'),'workspace.html#replay');
    }
   }
   assert.deepEqual(errors,[]);

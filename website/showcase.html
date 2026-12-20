@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'sha256-fR9FaJoOIVVzh1R4r9YPciqIv6wObVZzoNaRHjF39qI='; script-src 'sha256-dcxgO+3Mz/ovVmry/z4bQCeTk7agjQseCU++3yTSrBk='; base-uri 'none'; form-action 'none'; connect-src 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'sha256-fR9FaJoOIVVzh1R4r9YPciqIv6wObVZzoNaRHjF39qI='; script-src 'sha256-96SqP4HojXMftzLd6zJ3gfJYLr82EGQ8JUf9SZiRRZ4='; base-uri 'none'; form-action 'none'; connect-src 'none'; object-src 'none'">
 <meta name="author" content="Sourav Goyal">
 <meta name="description" content="Explore TickTangle, a C++20 order book replay project by Sourav Goyal. Try the interactive queue model with synthetic market data.">
 <title>TickTangle · Order book replay</title>
@@ -157,6 +157,12 @@ TickTangle</strong><a class="wide" href="#tour">Walkthrough</a><a class="wide" h
 </div></section>
 <footer><span>Built by <a href="https://github.com/sogoyalz">Sourav Goyal</a></span><a href="https://github.com/sogoyalz/TickTangle/tree/main/src">C++ source ↗</a><a href="#">Back to top ↑</a></footer>
 <script>
+const selected=new URLSearchParams(location.search).get('sample');
+if(['open','burst','calm'].includes(selected)){
+ for(const a of document.querySelectorAll('a[href^="workspace.html#"]')){
+  a.setAttribute('href','workspace.html?sample='+selected+a.hash);
+ }
+}
 const el=id=>document.getElementById(id);
 function update(){
  const n=Number(el('delay').value), finish=24+n;

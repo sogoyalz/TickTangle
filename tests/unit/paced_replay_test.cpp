@@ -1,3 +1,4 @@
+#include "ticktangle/measurement_clock.hpp"
 #include "ticktangle/paced_replay.hpp"
 #include "ticktangle/spsc_ring.hpp"
 
@@ -180,7 +181,7 @@ void check_live_burst_drain() {
 }
 
 void check_rejected_start() {
-    using Clock = std::chrono::steady_clock;
+    using Clock = ticktangle::MeasurementClock;
     const auto window = make_window(); // First ordinal is 2, selected in both modes.
     for (std::size_t stride : {1, 2}) {
         ReplayProfile profile;
@@ -448,6 +449,13 @@ void check_rejected(Modify modify, const char* message) {
 
 int main() {
     try {
+#if defined(__APPLE__) && defined(__GLIBCXX__)
+        const auto before = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
+        const auto sample = static_cast<std::uint64_t>(
+            ticktangle::MeasurementClock::now().time_since_epoch().count());
+        const auto after = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
+        require(before <= sample && sample <= after, "replay clock outside monotonic bracket");
+#endif
         check_late_schedule();
         check_full_schedule();
         check_sparse_routing();

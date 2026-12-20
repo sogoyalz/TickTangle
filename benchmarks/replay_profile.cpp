@@ -1,3 +1,4 @@
+#include "ticktangle/measurement_clock.hpp"
 // One synthetic, unpaced trial per process. No input file is accepted.
 #include "ticktangle/paced_replay.hpp"
 
@@ -81,10 +82,10 @@ int main(int argc, char** argv) {
         using namespace std::chrono;
         const auto window = fixture(jobs, symbols);
         ReplayProfile p;
-        const auto start = steady_clock::now();
+        const auto start = ticktangle::MeasurementClock::now();
         const auto r = run_paced_replay(window, std::bit_ceil(jobs / 2), jobs,
                                         {stride,false,empty != 0}, &p);
-        const auto wall = duration_cast<nanoseconds>(steady_clock::now() - start).count();
+        const auto wall = duration_cast<nanoseconds>(ticktangle::MeasurementClock::now() - start).count();
         const auto peak = peak_bytes();
         if (!r.valid() || r.completed_jobs != jobs || !r.elapsed_ns || r.elapsed_ns > p.run_and_join_ns) {
             throw std::runtime_error("invalid replay or clock");

@@ -1,3 +1,4 @@
+#include "ticktangle/measurement_clock.hpp"
 #include "ticktangle/order_book.hpp"
 
 #include <algorithm>
@@ -16,7 +17,7 @@
 namespace {
 
 using namespace ticktangle;
-using Clock = std::chrono::steady_clock;
+using Clock = ticktangle::MeasurementClock;
 using Nanoseconds = std::chrono::duration<double, std::nano>;
 
 constexpr std::array types{'A', 'F', 'E', 'C', 'X', 'D', 'U'};
@@ -65,8 +66,11 @@ struct Block {
     }
 
     void append(char type, std::uint16_t locate, std::uint64_t id) {
+        const auto found = std::ranges::find(types, type);
+        if (found == types.end()) throw std::logic_error("unknown timing category");
+        const auto index = static_cast<std::size_t>(found - types.begin());
         jobs.push_back(update(type, locate, id));
-        ++mix[static_cast<std::size_t>(std::ranges::find(types, type) - types.begin())];
+        ++mix.at(index);
         // Every lifecycle returns to the same two standing price levels.
         expected_visibility += type == 'D' ? 210 : type == 'U' ? 212 : 211;
     }
@@ -233,8 +237,8 @@ double sample(std::uint16_t symbols, Mix workload, std::size_t design, double cl
     } else {
         const auto predicted = fitted[0] * mix[0] + fitted[1] * mix[1] + fitted[2] * mix[2] +
                                fitted[3] * mix[3] + fitted[4] * mix[4] + fitted[5] * mix[6];
-        const bool plausible = std::ranges::all_of(fitted, [](double cost) { return cost > 0; });
-        if (observed > 0 && plausible) {
+        const bool plausible = std::ranges::all_of(fitted, [](double cost) { return std::isfinite(cost) && cost > 0; });
+        if (std::isfinite(observed) && observed > 0 && plausible && std::isfinite(predicted)) {
             const double error = std::abs(predicted - observed) / observed;
             std::cout << ',' << predicted << ',' << error
                       << ',' << (error <= 0.20 ? "within" : "outside");

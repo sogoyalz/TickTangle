@@ -32,8 +32,13 @@ jobs:
       matrix:
         include:
           - compiler: g++
+            mode: Debug
+            fuzz: 'OFF'
+          - compiler: g++
+            mode: Release
             fuzz: 'OFF'
           - compiler: clang++
+            mode: Debug
             fuzz: 'ON'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -43,6 +48,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build zlib1g-dev clang libclang-rt-dev python3-numpy python3-h5py libzstd-dev libssl-dev
+      - name: Check archive metadata and recovery gates
+        run: |
+          mkdir -p build/archive
+          git archive HEAD ARCHIVE_REVISION | tar -x -C build/archive
+          test "$(cat build/archive/ARCHIVE_REVISION)" = "$(git rev-parse HEAD)"
+          /usr/bin/python3 -B tools/test_remediation.py
       - name: Build and test the offline reader
         run: |
           cmake -S desktop -B build/reader -G Ninja -DCMAKE_CXX_COMPILER=${{ matrix.compiler }}
@@ -50,7 +61,7 @@ jobs:
           ctest --test-dir build/reader --output-on-failure --no-tests=error
       - name: Configure
         run: >
-          cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.mode }}
           -DCMAKE_CXX_COMPILER=${{ matrix.compiler }} -DPython3_EXECUTABLE=/usr/bin/python3
           -DTICKTANGLE_FUZZ=${{ matrix.fuzz }}
           '-DCMAKE_CXX_FLAGS=-Wall -Wextra -Wpedantic -Werror'

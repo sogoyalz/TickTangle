@@ -3,7 +3,7 @@ import hashlib,json,os,sys
 base=Path(__file__).resolve().parent
 root=base.parent/'product26'
 days='08 09 10 11 12 16 17 18'.split()
-files='Open-TickTangle.command verify_release.py server.py fast.py storage.py monitor.py indexed.py query index.html home.html compare.html replay.html placement.html'.split()+['day-'+d+'.html' for d in days]+['../product26/'+n for n in ('pins.json','sessions.tsv','sources.json')]
+files='source-inventory.json Open-TickTangle.command verify_release.py server.py fast.py storage.py monitor.py indexed.py query index.html home.html compare.html replay.html placement.html'.split()+['day-'+d+'.html' for d in days]+['../product26/'+n for n in ('pins.json','sessions.tsv','sources.json')]
 def digest(p):
  if p.is_symlink() or not p.is_file():raise ValueError("Invalid release file")
  h=hashlib.sha256()
@@ -32,4 +32,4 @@ if __name__=='__main__':
  try:verify()
  except Exception as err:
   sys.exit('TickTangle cannot start. Restore the matching private files and retry. '+str(err))
- print('TickTangle 1.0.2 · Application and eight index inventories checked.')
+ print('TickTangle 1.0.5 · Application and eight index inventories checked.')

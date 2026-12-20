@@ -1,3 +1,4 @@
+#include "ticktangle/measurement_clock.hpp"
 #include "ticktangle/native_replay_window.hpp"
 
 #include <algorithm>
@@ -13,7 +14,7 @@
 namespace {
 
 using namespace ticktangle;
-using Clock = std::chrono::steady_clock;
+using Clock = ticktangle::MeasurementClock;
 using Nanoseconds = std::chrono::duration<double, std::nano>;
 
 constexpr std::size_t repetitions = 9;

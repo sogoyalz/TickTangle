@@ -16,6 +16,10 @@ def compare(reviewed, sources):
         raise ValueError('Historical installation and eight dates required')
     for day in dates:
         entry = reviewed['sessions'][day]
+        for field in ('source_id','authorization'):
+            existing = sources[day[-2:]].get(field)
+            if existing and existing != entry[field]:
+                raise ValueError('Contradictory source binding on '+day)
         if any(sources[day[-2:]].get(k) != entry[k] for k in
                ('file', 'provider', 'sha256', 'stream_sha256')):
             raise ValueError('Installed source mismatch on '+day)
@@ -25,7 +29,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('inventory', type=Path)
     parser.add_argument('--pin', required=True)
-    parser.add_argument('--release', type=Path, default=ROOT/'build/product34-1.0.2')
+    parser.add_argument('--release', type=Path, default=ROOT/'build/product34-1.0.5')
     args = parser.parse_args()
     try:
         if args.inventory.is_symlink() or not re.fullmatch('[a-f0-9]{64}',args.pin):

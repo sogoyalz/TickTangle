@@ -11,7 +11,7 @@ class InventoryCheck(unittest.TestCase):
         sources={d[-2:]:dict(r) for d,r in entries.items()}
         manifest=dict(schema=1,scope='nasdaq_v1',sessions=entries)
         compare(manifest,sources)
-        for key,value in [('authorization',''),('provider','other'),('sha256','f'*64),
+        for key,value in [('authorization',''),('authorization','different'),('source_id','different'),('provider','other'),('sha256','f'*64),
                           ('source_id',study.DEV[1]),('stream_sha256','e'*64)]:
             saved=entries[study.DEV[0]][key]
             entries[study.DEV[0]][key]=value

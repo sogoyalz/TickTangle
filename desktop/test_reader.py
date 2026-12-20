@@ -29,6 +29,13 @@ def check(exe, root):
         raise ValueError('Unexpected initial, terminal or binary replay result')
     if run(request, 2).returncode != 1:
         raise ValueError('Missing cursor accepted')
+    for index in range(3):
+        for invalid in ('', '-1', '+1', ' 1', '1junk', '18446744073709551616'):
+            args = ['1','20','0']
+            args[index] = invalid
+            bad = subprocess.run([exe,path,*args],input=request,capture_output=True,timeout=5)
+            if bad.returncode != 1 or bad.stdout:
+                raise ValueError(f'Malformed argument accepted at {index}: {invalid!r}')
     path.write_bytes(packed[:-1])
     result = run(request)
     if result.returncode != 1 or result.stdout:

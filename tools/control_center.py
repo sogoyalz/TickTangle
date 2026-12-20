@@ -42,11 +42,18 @@ def now():
 
 
 def atomic(path, raw):
-    with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as f:
-        f.write(raw)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(f.name,path)
+    staging = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+            staging = Path(f.name)
+            f.write(raw)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(staging, path)
+        staging = None
+    finally:
+        if staging is not None:
+            staging.unlink(missing_ok=True)
 
 
 def save(path, data):

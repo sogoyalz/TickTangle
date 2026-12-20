@@ -1,3 +1,5 @@
+#include <charconv>
+#include <string_view>
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
@@ -24,6 +26,13 @@
 using namespace ticktangle;
 using N=uint64_t;
 void require(bool ok){if(!ok)throw std::runtime_error("index consistency check failed");}
+N parse_number(std::string_view text) {
+ N value{};
+ const auto end=text.data()+text.size();
+ const auto parsed=std::from_chars(text.data(),end,value);
+ require(parsed.ec==std::errc{} && parsed.ptr==end);
+ return value;
+}
 struct Wire{
  N seq,time;
  unsigned size,loc;
@@ -60,9 +69,9 @@ int main(int argc,char** argv)try{
 #endif
  std::ios::sync_with_stdio(false);std::cin.tie(nullptr);
  require(argc==4||argc==5);
- const N after=argc==5?std::stoull(argv[4]):0;
+ const N after=argc==5?parse_number(argv[4]):0;
  N resumed=0;
- const N start=std::stoull(argv[2]),end=std::stoull(argv[3]);
+ const N start=parse_number(argv[2]),end=parse_number(argv[3]);
  require(start<end&&end<=57600000000000ULL);
  std::map<unsigned,Stock> stocks;
  std::vector<Wire> picked;

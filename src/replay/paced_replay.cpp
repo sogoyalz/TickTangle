@@ -1,3 +1,4 @@
+#include "ticktangle/measurement_clock.hpp"
 #include "ticktangle/paced_replay.hpp"
 
 #include "dispatch_schedule.hpp"
@@ -18,7 +19,7 @@ namespace ticktangle {
 namespace {
 
 using namespace std::chrono_literals;
-using Clock = std::chrono::steady_clock;
+using Clock = ticktangle::MeasurementClock;
 using Nanoseconds = std::chrono::nanoseconds;
 using TimePoint = std::chrono::time_point<Clock, Nanoseconds>;
 

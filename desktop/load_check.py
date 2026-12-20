@@ -8,7 +8,7 @@ import sys
 import threading
 import time
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'build/product34-1.0.2'))
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'build/product34-1.0.5'))
 import server
 
 def request(route, payload=None, expected=200, origin=True):

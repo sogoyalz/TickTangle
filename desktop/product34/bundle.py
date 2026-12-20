@@ -56,4 +56,4 @@ def package(parent):
 
 
 if __name__ == '__main__':
-    print(package(base.parents[2]/'TickTangle-private'/'v1.0.2'))
+    print(package(base.parents[2]/'TickTangle-private'/'v1.0.5'))

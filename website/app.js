@@ -113,6 +113,9 @@ function load(raw,name,id,result=TT.decode(raw)) {
   loop=null;
   dashboard.reset();
   data=result; events=data.events; sessionID=id;
+  // Only the paired demo has a home link. Never serialize imported state.
+  const home=document.querySelector('.brand[aria-label="TickTangle home"]');
+  if(home) home.href=['open','burst','calm'].includes(id)?'index.html?sample='+id:'index.html';
   lab.reset(data,id,name);
   start=first;end=last;now=target;pos=nextPos;
   book=nextBook;charts=nextCharts;sim=nextSim;
@@ -827,5 +830,8 @@ const market=globalThis.TT_DAY ? TTMarket({$,go,money,num,time,download,show(raw
   go('replay');
 }}) : null;
 if(market&&!location.hash) history.replaceState(null,'','#market');
-sample(TICK_SAMPLES[0]);
+const requestedSample=new URLSearchParams(location.search).get('sample');
+const initialSample=['open','burst','calm'].includes(requestedSample)
+  ? TICK_SAMPLES.find(row=>row.id===requestedSample) : null;
+sample(initialSample || TICK_SAMPLES[0]);
 })();

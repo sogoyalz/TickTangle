@@ -144,7 +144,8 @@ def review(build, profiles, dest):
     require(not mismatches,"local and combined coverage counters differ")
     require(inventory(build,profiles)==(bins,groups) and all(sha(path)==h for path,h in inputs.items()),
             "coverage inputs changed")
-    result = dict(schema=1,programs=local,reconciled_counters=len(union),combined_diagnostics=diagnostics,
+    shape = hashlib.sha256(json.dumps(sorted(union),separators=(',',':')).encode()).hexdigest()
+    result = dict(schema=1,counter_shape=shape,programs=local,reconciled_counters=len(union),combined_diagnostics=diagnostics,
                   raw_profiles={p.name:inputs[p] for p in raw},ignored=IGNORE,
                   checker_sha256=sha(Path(__file__)),**totals)
     (dest/"missed.json").write_text(json.dumps([k for k in sorted(union) if not union[k]],indent=1)+"\n")

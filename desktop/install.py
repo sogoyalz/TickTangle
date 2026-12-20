@@ -1,5 +1,7 @@
 """Install the local viewer from source and a verified private page inventory."""
 import argparse
+import base64
+import re
 import hashlib
 import json
 import os
@@ -26,10 +28,37 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def add_notice(page):
+    """Update only the verified workspace script and its corresponding CSP pin."""
+    text = page.read_text(encoding='utf-8')
+    scripts = [s for s in re.findall(r'<script>(.*?)</script>',text,re.S)
+               if 'async function workspace(body)' in s]
+    if len(scripts) != 1:
+        raise ValueError('Unknown workspace page')
+    script = scripts[0]
+    pos = script.index(' return data;',script.index('async function workspace(body)'))
+    revised = script[:pos] + (base/'recovery_notice.js').read_text() + script[pos:]
+    def pin(body):
+        return 'sha256-' + base64.b64encode(hashlib.sha256(body.encode()).digest()).decode()
+    if text.count(pin(script)) != 1:
+        raise ValueError('Unexpected workspace script pin')
+    page.write_text(text.replace(pin(script),pin(revised)).replace(script,revised),encoding='utf-8')
+
+
+def inventory():
+    paths = [base/'product34'/name for name in SOURCES]
+    paths += [base/name for name in ('install.py','restore.py','query.cpp','CMakeLists.txt',
+                                     'test_reader.py','recovery_notice.js','product34/indexed.py.private-in')]
+    paths += list((base.parent/'include').rglob('*.hpp')) + [base.parent/'src/orderbook/order_book.cpp']
+    paths += [base.parent/'src/decoder'/f for f in ('itch_header.cpp','itch_message.cpp','order_delta.cpp','wire_integer.hpp')]
+    return {str(p.relative_to(base.parent)): digest(p) for p in paths}
+
+
 def install(pages, expected, target, portable=False):
     os.umask(0o077)
     if target.exists() or target.is_symlink():
         raise FileExistsError('Preserving existing installation')
+    snapshot = inventory()
     manifest = pages/'release.json'
     if pages.is_symlink() or digest(manifest) != expected:
         raise ValueError('Page inventory mismatch')
@@ -57,11 +86,15 @@ def install(pages, expected, target, portable=False):
             shutil.copyfile(pages/name,stage/name)
             if digest(stage/name) != pins[name]:
                 raise ValueError('Changed installation')
+        for name in ('home.html','placement.html','compare.html','replay.html'):
+            add_notice(stage/name)
         for name in SOURCES:
             src=base/'product34'/name
             digest(src)
             shutil.copy(src,stage/name)
         (stage/'indexed.py').write_bytes(indexed)
+        (stage/'source-inventory.json').write_text(json.dumps(
+            dict(version='1.0.5', pages=expected, sources=snapshot),sort_keys=True))
         native = work/'native'
         subprocess.run(['cmake','-S',base,'-B',native,'-DCMAKE_BUILD_TYPE=Release',
                         '-DUSE_OPENSSL='+('ON' if portable else 'OFF')],check=True)
@@ -72,6 +105,8 @@ def install(pages, expected, target, portable=False):
             subprocess.run([sys.executable,'-B',script],cwd=stage,check=True)
         if target.exists() or target.is_symlink():
             raise FileExistsError('Install destination changed')
+        if snapshot != inventory() or any(digest(stage/name) != snapshot['desktop/product34/'+name] for name in SOURCES):
+            raise ValueError('Installation source drift')
         stage.rename(target)
     print(target/'Open-TickTangle.command')
 
@@ -82,4 +117,4 @@ if __name__=='__main__':
     parser.add_argument('--pin',required=True,help='Separately verified page inventory SHA-256')
     parser.add_argument('--openssl',action='store_true')
     args=parser.parse_args()
-    install(args.pages,args.pin,build/'product34-1.0.2',args.openssl)
+    install(args.pages,args.pin,build/'product34-1.0.5',args.openssl)

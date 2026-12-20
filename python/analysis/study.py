@@ -89,6 +89,13 @@ def source_revision(root, scope):
         revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
         return revision, "docs/analysis_protocol_v1.md"
     require(scope == "synthetic", "standalone copies support synthetic input only")
+    if not (root/"SOURCE_MANIFEST.json").exists():
+        marker = root / "ARCHIVE_REVISION"
+        require(marker.is_file() and not marker.is_symlink(),
+                "Unbound source tree. Use a Git checkout, git archive, or verified synthetic source pack.")
+        revision = marker.read_text(encoding="ascii").strip()
+        require(re.fullmatch("[0-9a-f]{40}", revision), "Unexpanded archive revision. Use a Git checkout or git archive.")
+        return revision, "docs/analysis_protocol_v1.md"
     record = load(root/"SOURCE_MANIFEST.json")
     require(set(record)=={"schema","scope","base_commit","files"} and type(record["schema"]) is int
             and record["schema"]==1 and record["scope"]=="synthetic_source"
