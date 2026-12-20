@@ -3,6 +3,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="author" content="Sourav Goyal">
+<meta name="description" content="Explore TickTangle, a C++20 order book replay project by Sourav Goyal. Try the interactive queue model with synthetic market data.">
 <title>TickTangle · Order book replay</title>
 <style>
 *{box-sizing:border-box}
@@ -35,12 +37,22 @@ section,footer{border-top:1px solid #bdccc4;padding:48px 0}
 h3{font-size:24px}
 .row p{font-size:16px;margin-bottom:0}
 @media(max-width:850px){header,.row{display:block}figure{width:100%;margin-top:32px;padding:6%}.row>*{display:block;margin-top:12px}nav a:first-of-type{display:none}nav,footer{gap:10px;font-size:13px}strong{font-size:19px}section{padding:30px 0}}
+
+.source{background:#132e2c;color:white;text-decoration:none;padding:8px 14px;border-radius:8px}
+.source:hover{color:#bcfa89}
+footer{flex-wrap:wrap}
+.flow{background:#102c2c;color:white;border-radius:16px;padding:26px;margin:24px 0;display:flex;align-items:center;justify-content:center;gap:14px;text-align:center;font-size:15px}
+.flow span{display:block;border:1px solid #658782;border-radius:8px;padding:12px}
+.flow b{color:#bcfa89;font-size:22px}
+.flow div{display:grid;gap:8px}
+.flow div span{color:#bcfa89}
+@media(max-width:850px){.flow{flex-direction:column;gap:4px}.flow b{transform:rotate(90deg)}.flow>span,.flow div{width:100%}nav{flex-wrap:wrap}.source{padding:6px 9px}strong{letter-spacing:-.5px}}
 </style>
-<nav><strong>TickTangle</strong><a href="#engine">Architecture</a><a href="workspace.html#replay">Open replay ↗</a></nav>
+<nav><strong>TickTangle</strong><a href="#engine">Architecture</a><a href="workspace.html#replay">Open replay ↗</a><a class="source" href="https://github.com/sogoyalz/TickTangle">GitHub ↗</a></nav>
 <header>
-<article><small>MARKET DATA / INTERACTIVE DEMO</small>
+<article><small>C++20 / ORDER BOOK REPLAY</small>
 <h1>Why did this quote arrive late?</h1>
-<p>Two instruments share a worker. One gets there first. Change the time it takes to process B and watch A race its next price change.</p>
+<p>TickTangle reconstructs Nasdaq order books in C++20. In this browser simulation, two instruments share a worker. Change the time it takes to process B and watch A race its next price change.</p>
 <a class="btn" href="workspace.html#replay">Launch order book replay →</a>
 <p><small>Synthetic data · Runs in your browser</small></p></article>
 <figure>
@@ -65,6 +77,9 @@ h3{font-size:24px}
 <a href="workspace.html#interference"><h3>Interference ↗</h3><p>Remove competing instruments and see when it takes two removals to rescue a quote.</p></a>
 </div></section>
 <section id="engine"><small>02 / ARCHITECTURE</small><h2>From messages to deadlines</h2>
+<div class="flow" role="img" aria-label="The C++20 decoder reads ITCH messages and rebuilds the order book. Shared and per-symbol queues process the same updates. Both finish times are compared with the quote deadline.">
+<span>ITCH 5.0<br>messages</span><b>→</b><span>C++20 decoder<br>and order book</span><b>→</b>
+<div><span>Shared FIFO</span><span>Per-symbol FIFO</span></div><b>→</b><span>Compare with<br>quote deadline</span></div>
 <div class="row">
 <div><small>01 · C++20</small><h3>Rebuild the book</h3><p>The native engine decodes Nasdaq ITCH 5.0 messages and tracks displayed orders by ID to reconstruct price levels.</p></div>
 <div><small>02 · FIFO MODEL</small><h3>Replay the queue</h3><p>Each job starts when it has arrived and the worker is free. The browser runs this model in JavaScript on generated sessions.</p></div>
@@ -72,7 +87,7 @@ h3{font-size:24px}
 </div>
 <p>Finishing exactly at the next price change counts as late. The nanoseconds here are simulated. They do not measure the speed of your device or a live exchange.</p>
 <a href="workspace.html#placement">Explore worker placement →</a></section>
-<footer>TickTangle · Synthetic demonstration<a href="#">Back to top ↑</a></footer>
+<footer><span>Built by <a href="https://github.com/sogoyalz">Sourav Goyal</a></span><a href="https://github.com/sogoyalz/TickTangle/tree/main/src">C++ source ↗</a><a href="#">Back to top ↑</a></footer>
 <script>
 const el=id=>document.getElementById(id);
 function update(){

@@ -10,6 +10,14 @@ class RepositoryGuardTest(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIsNotNone(inspect(name, b'sample'))
 
+    def test_reviewed_image(self):
+        from pathlib import Path
+        name = 'docs/images/synthetic-replay.png'
+        image = (Path(__file__).resolve().parents[1] / name).read_bytes()
+        self.assertIsNone(inspect(name, image))
+        self.assertIsNotNone(inspect(name, image + b'changed'))
+        self.assertIsNotNone(inspect('other.png', image))
+
     def test_showcase(self):
         self.assertIsNone(inspect('website/showcase.html', b'<title>Demo</title>'))
         for name in ('website/workspace.html', 'build/showcase/index.html'):

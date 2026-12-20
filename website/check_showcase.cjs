@@ -13,6 +13,9 @@ const url=require('node:url').pathToFileURL(require('node:path').resolve(__dirna
    await page.setViewportSize({width,height:800});
    await page.goto(url);
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   assert.equal(await page.getAttribute('.source','href'),'https://github.com/sogoyalz/TickTangle');
+   assert.equal(await page.getAttribute('footer span a','href'),'https://github.com/sogoyalz');
+   assert(await page.isVisible('#engine .flow'));
    for(const [n,label] of [[4,'Late by 2 ns'],[2,'Expired at deadline'],[0,'On time'],[8,'Late by 6 ns']]){
     await page.fill('#delay',String(n));
     assert((await page.textContent('#result')).includes(label));

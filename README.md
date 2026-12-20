@@ -6,6 +6,10 @@ TickTangle reconstructs displayed orders from Nasdaq ITCH 5.0 messages. Its simu
 
 [**Launch live synthetic demo**](https://ticktangle.vercel.app/) · [Browser guide](website/README.md) · [Desktop installation](desktop/README.md) · [Build guide](tools/WORKSPACE.md) · [Security](SECURITY.md)
 
+[![Synthetic opening session showing the price chart, order book and event stream](docs/images/synthetic-replay.png)](https://ticktangle.vercel.app/workspace.html#replay)
+
+Built by [Sourav Goyal](https://github.com/sogoyalz) · [Explore the C++20 engine](src/) · [View automated checks](https://github.com/sogoyalz/TickTangle/actions/workflows/synthetic.yml)
+
 ## Quick start
 
 For a guided tour, run `python3 -B website/showcase.py` from the repository root and open `build/showcase/index.html`. Drag the queue slider to change the competing job’s duration, then launch the full replay. Keep both generated HTML files together. The builder uses synthetic inputs only.
@@ -47,6 +51,21 @@ Each queue processes updates in arrival order. The simulator calculates `finish 
 The [desktop viewer](desktop/product34/README.md) supports synchronized session comparisons, saved views and local performance monitoring. The [installation guide](desktop/README.md) covers building the native reader and installing version 1.0.2 on a prepared machine.
 
 A fresh checkout includes the synthetic sessions. Historical replay also requires authorized local indexes, generated pages, matching release metadata and machine-specific settings. Keep these files and historical exports outside Git.
+
+## How the engine works
+
+```mermaid
+flowchart TD
+    A[ITCH 5.0 messages] --> B[C++20 decoder]
+    B --> C[Displayed orders and price levels]
+    C --> D[Shared worker FIFO]
+    C --> E[Per-symbol FIFO]
+    D --> F[Compare finishes with quote deadlines]
+    E --> F
+    F --> G[Python checks and paired analysis]
+```
+
+The browser runs a JavaScript simulation on generated sessions. The native engine also supports [multithreaded replay](src/replay/) for measuring host-dependent timing. The two paths answer different questions. The simulation isolates queue effects, while the native benchmarks measure execution on a particular machine.
 
 ## What is included
 

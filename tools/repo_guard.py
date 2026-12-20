@@ -1,5 +1,6 @@
 """Offline repository checks. Never print matched content or file contents."""
 import argparse
+import hashlib
 from pathlib import Path
 import re
 import subprocess
@@ -40,6 +41,11 @@ def inspect(name, data):
     if (lower != 'docs/native_development_pairs.csv' and PRIVATE.search(lower)
             or lower.endswith('.html') and name not in ALLOWED_HTML):
         return 'private or generated path'
+    # Only this reviewed synthetic screenshot may bypass the binary rejection.
+    if name == 'docs/images/synthetic-replay.png':
+        if hashlib.sha256(data).hexdigest() != '897be4c3467543a2b0678ef93898458c551e8bb8439bc8584eaf0ca48d778e1e':
+            return 'unreviewed screenshot'
+        return None
     if b'\0' in data or len(data) > 2 * 1024 * 1024:
         return 'binary or oversized file'
     # The packaging test uses a quoted header as a rejection fixture.
