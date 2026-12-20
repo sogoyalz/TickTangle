@@ -1,22 +1,52 @@
 # TickTangle
 
-TickTangle is an offline order-book replay tool. Step through exchange messages, inspect a price change, and see how sharing a worker with another instrument can make a quote expire before processing finishes.
+**Replay an order book and trace a missed quote back to the work that delayed it.**
 
-[Browser walkthrough](website/README.md) · [Desktop v1.0](desktop/README.md) · [Build guide](tools/WORKSPACE.md) · [Security and data handling](SECURITY.md)
+TickTangle reconstructs displayed orders from Nasdaq ITCH 5.0 messages. Its simulator compares two ways to process the same updates. Several instruments can share one worker, or each instrument can have its own queue. Step through both timelines to see whether another instrument delayed a quote until its price was already out of date.
 
-## Try it without market data
+[**Launch live synthetic demo**](https://ticktangle.vercel.app/) · [Browser guide](website/README.md) · [Desktop installation](desktop/README.md) · [Build guide](tools/WORKSPACE.md) · [Security](SECURITY.md)
 
-Open [website/index.html](website/index.html) locally, or build a single offline page with Python 3. Run this from the repository root.
+## Quick start
+
+For a guided tour, run `python3 -B website/showcase.py` from the repository root and open `build/showcase/index.html`. Drag the queue slider to change the competing job’s duration, then launch the full replay. Keep both generated HTML files together. The builder uses synthetic inputs only.
+
+Open `website/index.html` from a local checkout in a modern browser. The three synthetic sessions run offline without a server, compiler or market data subscription.
+
+1. Start with **Queue burst** in **Replay**. Step through updates and watch the best bid and ask change.
+2. Open **Dashboard**, select **Recoverable misses** and choose a chart interval to jump to a delayed quote.
+3. In **Interference → FIFO editor**, compare F3 and F15. Try removing one competing instrument at a time, then both. In one example, removing either rival alone leaves the quote late.
+
+To package the browser demo, run either command from the repository root.
+
+| Command | Output |
+| --- | --- |
+| `python3 -B website/bundle.py` | Single offline page at `build/TickTangle.html` |
+| `python3 -B tools/portable_demo.py` | Extractable `build/TickTangle-synthetic.zip`. The builder refuses to overwrite an existing archive. |
+
+## Why four nanoseconds matter
+
+Run the terminal demo with Python 3 to see the queue calculations.
 
 ```sh
-python3 -B website/bundle.py
+python3 -B pilot/demo.py
 ```
 
-For an offline ZIP, run `python3 -B tools/portable_demo.py` once and extract `build/TickTangle-synthetic.zip`. The builder refuses to overwrite a previous archive.
+In the first synthetic example, updates for B and A arrive at 20 ns, with B first in the input. Each update takes 4 ns. A’s price changes again at 26 ns.
 
-Open `build/TickTangle.html`. Choose a synthetic session and step through the book. In **Interference → FIFO editor**, compare F3 and F15. Removing one competing instrument can rescue a quote in one example, while the other requires removing both.
+| Queue for A | Start | Finish | Outcome |
+| --- | ---: | ---: | --- |
+| Shared with B | 24 ns | 28 ns | Late by 2 ns |
+| A alone | 20 ns | 24 ns | Early by 2 ns |
 
-For a terminal walkthrough, run `python3 -B pilot/demo.py`. Each job finishes at `max(arrival, previous finish) + service cost`. A quote expires if its finish reaches or passes the next price change. Comparing the shared queue with a separate queue per instrument identifies misses that isolation could prevent.
+B adds **4 ns of waiting**. A meets its deadline in isolation, so this miss is **recoverable**. A miss is **intrinsic** if the quote still expires in its own queue. Finishing exactly at the deadline counts as late.
+
+Each queue processes updates in arrival order. The simulator calculates `finish = max(arrival, previous finish) + service cost`.
+
+## Historical desktop replay
+
+The [desktop viewer](desktop/product34/README.md) supports synchronized session comparisons, saved views and local performance monitoring. The [installation guide](desktop/README.md) covers building the native reader and installing version 1.0.2 on a prepared machine.
+
+A fresh checkout includes the synthetic sessions. Historical replay also requires authorized local indexes, generated pages, matching release metadata and machine-specific settings. Keep these files and historical exports outside Git.
 
 ## What is included
 
@@ -27,8 +57,6 @@ For a terminal walkthrough, run `python3 -B pilot/demo.py`. Each job finishes at
 | [Browser workspace](website/) | Explore synthetic replays, queue delays, rival removal and placement |
 | [Desktop source](desktop/) | Reconstruct selected historical windows, compare sessions, save views and monitor local performance |
 | [Tests](tests/) | Exercise decoder, book, simulation and integration behavior using generated inputs |
-
-The private Mac installation uses authorized local indexes and generated pages. These stay outside Git. A fresh clone can run the synthetic demo and test suite. It cannot open the historical workspace without the matching private installation. See the [desktop user guide](desktop/product34/README.md).
 
 ## Build and test
 

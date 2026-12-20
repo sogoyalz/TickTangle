@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>TickTangle · Order book replay</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;background:#f6f6ef;color:#132e2c;font:17px/1.55 system-ui,sans-serif;max-width:1280px;padding:0 5%}
+nav,header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:24px}
+nav,footer{padding:24px 0;font-size:15px}
+nav{border-bottom:1px solid #ccd4cb}
+a{color:inherit;text-underline-offset:5px}
+a:hover{color:#087564}
+strong{font-size:24px;letter-spacing:-1px;margin-right:auto}
+strong:before{content:'▥';background:#153831;color:#bbfa84;padding:2px 7px;border-radius:8px;margin-right:9px}
+header{padding:8% 0;gap:5%}
+article{flex:1}
+h1,h2,h3{line-height:1.06;letter-spacing:-.05em;margin:20px 0}
+h1{font-size:clamp(46px,5.5vw,80px)}
+h2{font-size:clamp(32px,4vw,54px)}
+p{color:#49615c;max-width:52ch}
+small,label,output{font:600 13px/1.5 ui-monospace,monospace;letter-spacing:.04em}
+.btn{display:inline-block;margin-top:15px;background:#134c40;color:white;border-radius:9px;padding:15px 23px;text-decoration:none;font-weight:600}
+.btn:hover{background:#206757;color:white}
+figure{margin:0;width:49%;background:#102c2c;color:#f2fff7;padding:3%;border-radius:20px;box-shadow:0 16px 35px #17383218}
+figure small{color:#a9ccc6}
+svg{display:block;width:100%;margin:18px 0;color:#dbe8e5;font:14px monospace}
+input{width:100%;accent-color:#b8f88a;cursor:pointer;margin:15px 0}
+output{display:block;border-top:1px solid #47615d;padding-top:15px;color:#b8f88a}
+section,footer{border-top:1px solid #bdccc4;padding:48px 0}
+.row{align-items:stretch}
+.row a,.row div{flex:1;padding:22px;background:#fff;border-radius:12px;text-decoration:none;border:1px solid #dbe2db}
+.row a:hover{border-color:#087564}
+h3{font-size:24px}
+.row p{font-size:16px;margin-bottom:0}
+@media(max-width:850px){header,.row{display:block}figure{width:100%;margin-top:32px;padding:6%}.row>*{display:block;margin-top:12px}nav a:first-of-type{display:none}nav,footer{gap:10px;font-size:13px}strong{font-size:19px}section{padding:30px 0}}
+</style>
+<nav><strong>TickTangle</strong><a href="#engine">Architecture</a><a href="workspace.html#replay">Open replay ↗</a></nav>
+<header>
+<article><small>MARKET DATA / INTERACTIVE DEMO</small>
+<h1>Why did this quote arrive late?</h1>
+<p>Two instruments share a worker. One gets there first. Change the time it takes to process B and watch A race its next price change.</p>
+<a class="btn" href="workspace.html#replay">Launch order book replay →</a>
+<p><small>Synthetic data · Runs in your browser</small></p></article>
+<figure>
+<div class="row"><b>Queue timeline</b><small>TIME / NS</small></div>
+<svg viewBox="0 0 400 202" role="img" aria-label="Shared and isolated queue timelines. A arrives at 20 nanoseconds and expires at 26.">
+<path stroke="#385551" d="M16 34V177M76 34V177M136 34V177M256 34V177M316 34V177M376 34V177"/>
+<g fill="currentColor"><text x="16" y="22">Shared</text><text x="16" y="110">A alone</text><text x="10" y="196">20</text><text x="130" y="196">24</text><text x="249" y="196">28</text><text x="369" y="196">32</text></g>
+<rect id="rival" x="16" y="38" width="120" height="42" rx="5" fill="#79c9ef"/>
+<g id="target" transform="translate(120 0)"><rect x="16" y="38" width="120" height="42" rx="5" fill="#bcfa89"/><text x="72" y="64">A</text></g>
+<rect x="16" y="121" width="120" height="42" rx="5" fill="#bcfa89"/>
+<text x="72" y="147">A</text><text id="b" x="72" y="64">B</text>
+<path d="M196 28V177" stroke="#ff997c" stroke-width="2" stroke-dasharray="5 4"/>
+<text x="190" y="21" fill="#ffb39b">26 · deadline</text></svg>
+<label for="delay">B processing time · <span id="cost">4 ns</span></label>
+<input id="delay" type="range" min="0" max="8" value="4">
+<output for="delay" id="result"></output>
+</figure></header>
+<section><small>01 / WORKSPACE</small><h2>Explore a session</h2>
+<div class="row">
+<a href="workspace.html#replay"><h3>Replay ↗</h3><p>Pause a burst of orders. Step one message at a time and inspect the bid and ask.</p></a>
+<a href="workspace.html#dashboard"><h3>Dashboard ↗</h3><p>Find missed quotes by instrument and jump to the update that created one.</p></a>
+<a href="workspace.html#interference"><h3>Interference ↗</h3><p>Remove competing instruments and see when it takes two removals to rescue a quote.</p></a>
+</div></section>
+<section id="engine"><small>02 / ARCHITECTURE</small><h2>From messages to deadlines</h2>
+<div class="row">
+<div><small>01 · C++20</small><h3>Rebuild the book</h3><p>The native engine decodes Nasdaq ITCH 5.0 messages and tracks displayed orders by ID to reconstruct price levels.</p></div>
+<div><small>02 · FIFO MODEL</small><h3>Replay the queue</h3><p>Each job starts when it has arrived and the worker is free. The browser runs this model in JavaScript on generated sessions.</p></div>
+<div><small>03 · PYTHON</small><h3>Check the result</h3><p>Reference checks compare books and quote outcomes. A shared miss is recoverable if the same quote finishes in time on its own queue.</p></div>
+</div>
+<p>Finishing exactly at the next price change counts as late. The nanoseconds here are simulated. They do not measure the speed of your device or a live exchange.</p>
+<a href="workspace.html#placement">Explore worker placement →</a></section>
+<footer>TickTangle · Synthetic demonstration<a href="#">Back to top ↑</a></footer>
+<script>
+const el=id=>document.getElementById(id);
+function update(){
+ const n=Number(el('delay').value), finish=24+n;
+ el('cost').textContent=n+' ns';
+ el('rival').setAttribute('width',30*n);
+ el('b').setAttribute('x',12+15*n);
+ el('b').textContent=n?'B':'';
+ el('target').setAttribute('transform','translate('+30*n+' 0)');
+ el('result').textContent='A finishes at '+finish+' ns · '+(finish<26?'On time':finish===26?'Expired at deadline':'Late by '+(finish-26)+' ns');
+ el('result').style.color=finish<26?'#bcfa89':'#ffb39b';
+}
+el('delay').oninput=update;
+update();
+</script>
+</html>

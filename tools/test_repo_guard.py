@@ -10,6 +10,12 @@ class RepositoryGuardTest(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIsNotNone(inspect(name, b'sample'))
 
+    def test_showcase(self):
+        self.assertIsNone(inspect('website/showcase.html', b'<title>Demo</title>'))
+        for name in ('website/workspace.html', 'build/showcase/index.html'):
+            self.assertIsNotNone(inspect(name, b'<title>Export</title>'))
+        self.assertIsNotNone(inspect('website/showcase.html', b'{"sym' + b'bol":"FAKE","ord' + b'ers":[1]}'))
+
     def test_audit_examples(self):
         self.assertIsNotNone(inspect('personal.txt', b'PASSWORD=' + b'fixture-value-only'))
         self.assertIsNotNone(inspect('archive.json', b'{}'))

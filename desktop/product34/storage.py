@@ -1,4 +1,4 @@
-import sqlite3,json,re,time
+import os,sqlite3,json,re,time,stat
 from contextlib import closing
 from pathlib import Path
 def require(ok):
@@ -28,6 +28,14 @@ def validate(v):
 def run(db,a):
  require(type(a)==dict)
  op=a['op']
+ # Create privately before SQLite can write any data, even under umask 022.
+ fd=os.open(db,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
+ try:
+  info=os.fstat(fd)
+  require(stat.S_ISREG(info.st_mode) and info.st_nlink==1 and info.st_uid==os.getuid())
+  if info.st_mode&0o077:os.fchmod(fd,0o600)
+ finally:
+  os.close(fd)
  with closing(sqlite3.connect(db,timeout=5)) as c,c:
   c.execute('pragma secure_delete=on')
   c.execute('create table if not exists items(id integer primary key autoincrement,name text unique,payload text,created int)')

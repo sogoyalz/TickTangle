@@ -4,13 +4,13 @@ Frozen December 14, 2026 (America/Chicago), before Phase 7 market outcome
 replay. The annotated `analysis-protocol-v1` tag binds this text and its
 SHA-256 to the repository revision. The replay and placement code at freeze
 is `5a4fa0fa3c79a8c1219f2b17b853c914a4e30986`. This protocol governs Phase 7
-where the [proposed experiment matrix](design/12_EXPERIMENTAL_DESIGN.md) differs.
+where the [proposed experiment matrix](../12_EXPERIMENTAL_DESIGN.md) differs.
 
 ## Scope and assignment
 
 The primary comparison is **CPU-balanced placement versus stable hash** on
 the deterministic Nasdaq TotalView-ITCH exchange-clock model. This is the
-reduced route from the [project plan](design/PROJECT_PLAN.md). The placement lock
+reduced route from the [project plan](../PROJECT_PLAN.md). The placement lock
 and the [native gate](native_development_gate.md) have synthetic evidence.
 The optimizer promotion gate still needs market development data. Co-burst
 promotion, random and peak contrasts, receiver-clock and
@@ -21,10 +21,10 @@ check because the service cost is constant across all job types.
 | Setting | Frozen choice |
 |---|---|
 | Training and development | December 8–12, 2025 inclusive. December 8–9 are pilot inputs and December 10–12 are development inputs. Fit CPU once on all five full-session development-side receipts after verification. |
-| Held-out sessions | December 16, 17 and 18, 2025, in that order. Use the corresponding complete Nasdaq archives from the [data guide](design/04_DATASET_GUIDE.md). |
+| Held-out sessions | December 16, 17 and 18, 2025, in that order. Use the corresponding complete Nasdaq archives from the [data guide](../04_DATASET_GUIDE.md). |
 | Workload | All supported displayed-book jobs (`A F E C X D U`) for every instrument in the session directory. Retain premarket and postmarket jobs for state and accounting. |
 | Clock and capacity | Exchange timestamps in integer ns, 1×, original wire order for ties, whole-session logically unbounded FIFO, two workers. Reject timestamp inversions. |
-| Modeled cost | **300 ns for every supported job**, from the [pilot comparison setting](design/05_PHASE_ZERO.md). This is an assumption pending market calibration. |
+| Modeled cost | **300 ns for every supported job**, from the [pilot comparison setting](../05_PHASE_ZERO.md). This is an assumption pending market calibration. |
 | Control | Stable hash, with worker `unsigned_big_endian(SHA256("1729:XNAS:<symbol>")[0:8]) mod 2`. |
 | CPU assignment | Sum the fixed service work over the five development-side days for each symbol. Sort by decreasing work and then symbol. Assign in order to the worker minimizing assigned work, assigned symbol count, then worker ID. |
 | Identity and fallback | Right-trim directory padding to obtain the exact XNAS symbol key. Resolve daily locates within each session. Use the same stable hash for symbols absent from the CPU fit. Never refit or rebalance using the held-out directory. |

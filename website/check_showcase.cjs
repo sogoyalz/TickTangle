@@ -1,0 +1,30 @@
+const engine=require('./browser_engine.cjs');
+const assert=require('node:assert/strict');
+const url=require('node:url').pathToFileURL(require('node:path').resolve(__dirname,'../build/showcase/index.html')).href;
+(async()=>{
+ const browser=await engine.launch({headless:true});
+ try{
+  const page=await browser.newPage();
+  page.setDefaultTimeout(5000);
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.route(/^https?:/,r=>{errors.push('network');return r.abort()});
+  for(const width of [375,1280]){
+   await page.setViewportSize({width,height:800});
+   await page.goto(url);
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   for(const [n,label] of [[4,'Late by 2 ns'],[2,'Expired at deadline'],[0,'On time'],[8,'Late by 6 ns']]){
+    await page.fill('#delay',String(n));
+    assert((await page.textContent('#result')).includes(label));
+   }
+  }
+  for(const id of ['replay','dashboard','interference','placement']){
+   await page.goto(url);
+   await page.locator('a[href="workspace.html#'+id+'"]').first().click();
+   await page.waitForSelector('#'+id);
+   if(id==='replay')await page.click('#play');
+  }
+  assert.deepEqual(errors,[]);
+  console.log('Showcase passed',engine.name());
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

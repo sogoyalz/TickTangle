@@ -1,6 +1,6 @@
 # Original design archive
 
-These documents describe proposals and historical milestones. For current usage see the [project README](../../README.md). The [frozen protocol](../analysis_protocol_v1.md) retains links to the original plan, dataset guide, pilot and experiment matrix in this archive.
+These documents describe proposals and historical milestones. For current usage see the [project README](../../README.md). The [frozen protocol](../analysis_protocol_v1.md) is pinned by checksum and retains its original root-relative paths. Use the links below for the project plan, dataset guide, phase zero and experimental design.
 
 - [00 Executive Summary](00_EXECUTIVE_SUMMARY.md)
 - [01 Learning Guide](01_LEARNING_GUIDE.md)

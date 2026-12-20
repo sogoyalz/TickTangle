@@ -7,7 +7,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 ALLOWED_HTML = {
-    'website/index.html', 'tools/control_center.html', 'desktop/product25/explorer.html',
+    'website/index.html', 'website/showcase.html', 'tools/control_center.html', 'desktop/product25/explorer.html',
     'desktop/product26/panel.html', 'desktop/product27/template.html',
     'desktop/product28/template.html', 'desktop/product31/panel.html',
     'desktop/product34/panel.html', 'desktop/product34/quick.html',
