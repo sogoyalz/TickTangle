@@ -1,5 +1,7 @@
 # Desktop replay source
 
+For the standalone synthetic macOS application see [Mac build and verification](macos/README.md). The historical viewer below has separate requirements.
+
 The installed Mac viewer opens historical sessions, reconstructs order books, compares synchronized replays and saves views locally. This directory contains source and test fixtures. The generated viewer pages contain market data and stay outside version control.
 
 | Directory | Responsibility |
@@ -13,7 +15,7 @@ The installed Mac viewer opens historical sessions, reconstructs order books, co
 | product31 | Session performance panel |
 | product34 | Final home screen, launcher, verification and recovery tools |
 
-## Using the sources
+## Build the historical viewer
 
 For a data-free check from the repository root run `python3 -B desktop/product34/storage_test.py`. The website demo uses synthetic inputs.
 

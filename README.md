@@ -4,7 +4,7 @@
 
 TickTangle reconstructs displayed orders from Nasdaq ITCH 5.0 messages. Its simulator compares two ways to process the same updates. Several instruments can share one worker, or each instrument can have its own queue. Step through both timelines to see whether another instrument delayed a quote until its price was already out of date.
 
-[**Launch live synthetic demo**](https://ticktangle.vercel.app/) · [Browser guide](website/README.md) · [Desktop installation](desktop/README.md) · [Build guide](tools/WORKSPACE.md) · [Security](SECURITY.md)
+[**Launch live synthetic demo**](https://ticktangle.vercel.app/) · [Browser guide](website/README.md) · [Desktop options](desktop/README.md) · [Build guide](tools/WORKSPACE.md) · [Security](SECURITY.md)
 
 [![Synthetic opening session showing the price chart, order book and event stream](docs/images/synthetic-replay.png)](https://ticktangle.vercel.app/workspace.html#replay)
 
@@ -46,7 +46,15 @@ B adds **4 ns of waiting**. A meets its deadline in isolation, so this miss is *
 
 Each queue processes updates in arrival order. The simulator calculates `finish = max(arrival, previous finish) + service cost`.
 
-## Historical desktop replay
+## Desktop options
+
+| Edition | What you can do | Availability |
+| --- | --- | --- |
+| [Browser replay](https://ticktangle.vercel.app/workspace.html#replay) | Explore three generated sessions and trace queue delays | Live now, no installation |
+| [Mac app](desktop/macos/README.md) | Run the synthetic replay offline in a dedicated window | Build locally on macOS 13 or newer. No notarized download yet |
+| [Historical viewer](desktop/README.md) | Compare recorded sessions and save views | Requires authorized local data and a prepared installation |
+
+### Historical desktop replay
 
 The [desktop viewer](desktop/product34/README.md) supports synchronized session comparisons, saved views and local performance monitoring. The [installation guide](desktop/README.md) covers building the native reader and installing version 1.0.5 on a prepared machine.
 
@@ -74,7 +82,7 @@ The browser runs a JavaScript simulation on generated sessions. The native engin
 | [C++ engine](src/) | Decode ITCH 5.0, reconstruct displayed orders, simulate queues and measure native replay |
 | [Python analysis](python/) | Check reference books, compare assignments and score paired quote outcomes |
 | [Browser workspace](website/) | Explore synthetic replays, queue delays, rival removal and placement |
-| [Desktop source](desktop/) | Reconstruct selected historical windows, compare sessions, save views and monitor local performance |
+| [Desktop source](desktop/) | Build the synthetic Mac app or run the historical viewer with authorized inputs |
 | [Tests](tests/) | Exercise decoder, book, simulation and integration behavior using generated inputs |
 
 ## Build and test
