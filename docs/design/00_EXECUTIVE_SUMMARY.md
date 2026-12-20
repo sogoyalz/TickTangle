@@ -28,7 +28,7 @@ These are analytical perspectives from this review, not endorsements by three in
 
 **MVP:** an independently checked displayed-book reconstruction for chosen targets, preserved background traffic, deterministic shared and own clocks, hash versus a simple baseline, event witnesses, a held-out descriptive comparison and a synthetic demonstration. Estimate **230 hours** reduced, **292** research without native replay, **360** full planned route; extra learning can consume the buffer. Aim for 8–10 hours/week in term and 12–15 in summer. See [master plan](PROJECT_PLAN.md) for dates and contingencies.
 
-**First five actions when development is authorized** ([task definitions](TASKS.md)):
+**First five actions when development is authorized**:
 
 1. P0-T01: work the bid/ask example and F1–F8 without code.
 2. P0-T02: confirm terms, free space and campus support before moving data.

@@ -23,4 +23,3 @@ These documents describe proposals and historical milestones. For current usage 
 - [Project Plan](PROJECT_PLAN.md)
 - [References](REFERENCES.md)
 - [Structural Report](STRUCTURAL_REPORT.md)
-- [Tasks](TASKS.md)

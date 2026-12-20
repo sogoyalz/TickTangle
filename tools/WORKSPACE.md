@@ -68,7 +68,7 @@ A retry writes into a fresh sibling such as `tests-2`. If the core failed or a r
 
 ## Interpretation
 
-Repeatability applies to the deterministic study outputs and the two archive builds within the same run. Native measurements, capacity probes, paths, logs and complete workspace pins may vary. This pipeline cannot qualify hardware transfer, establish market performance or grant release rights. The private archive is a review artifact. Follow the [remaining evidence gates](../docs/remediation/REMAINING_TASKS.md) before making research claims.
+Repeatability applies to the deterministic study outputs and the two archive builds within the same run. Native measurements, capacity probes, paths, logs and complete workspace pins may vary. This pipeline cannot qualify hardware transfer, establish market performance or grant release rights. The private archive is a review artifact. Follow the [analysis protocol](../docs/analysis_protocol_v1.md) before making research claims.
 
 ## Monitor and cross-check
 

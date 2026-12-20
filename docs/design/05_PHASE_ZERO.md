@@ -1,6 +1,6 @@
 # 05 · Four-week falsification pilot
 
-**Decision, not demo:** is there enough isolation-recoverable expiration at normal speed to justify months of engineering? Budget 42 focused hours. Stop at the time cap and mark unresolved gates inconclusive. A Python loop over billions of full books is not the pilot. [Tasks](TASKS.md) · [definitions](03_RESEARCH_FORMULATION.md) · [data links](04_DATASET_GUIDE.md).
+**Decision, not demo:** is there enough isolation-recoverable expiration at normal speed to justify months of engineering? Budget 42 focused hours. Stop at the time cap and mark unresolved gates inconclusive. A Python loop over billions of full books is not the pilot. [definitions](03_RESEARCH_FORMULATION.md) · [data links](04_DATASET_GUIDE.md).
 
 ## Week 1 · Mechanics before scale
 

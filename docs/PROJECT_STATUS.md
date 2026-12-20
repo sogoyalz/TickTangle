@@ -65,7 +65,7 @@ No production trading, profitability, exchange-wide benefit or independently rep
 
 ## Original task register
 
-The following rows reproduce the last scored classifications. See [TASKS.md](design/TASKS.md) for the original acceptance criteria.
+The following rows reproduce the last scored classifications.
 
 | ID | Requirement | Classification |
 |---|---|---|

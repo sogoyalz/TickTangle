@@ -1,6 +1,6 @@
 # TickTangle · master plan
 
-**Single source of truth · design v0.1 · 13 December 2026 · research stage only.** No implementation or empirical results. Owner: one student. Objective: an auditable deadline-interference study by **August 31, 2027**, not a trading system. Use [TASKS](TASKS.md) for individual estimates and finish tests, [README](../../README.md) for the map. If design notes conflict with this plan, reconcile them here before development. Record scope changes with date, evidence, version and consequences; never silently move test dates or thresholds.
+**Single source of truth · design v0.1 · 13 December 2026 · research stage only.** No implementation or empirical results. Owner: one student. Objective: an auditable deadline-interference study by **August 31, 2027**, not a trading system. See the [repository guide](../../README.md). If design notes conflict with this plan, reconcile them here before development. Record scope changes with date, evidence, version and consequences; never silently move test dates or thresholds.
 
 ## Decision record
 

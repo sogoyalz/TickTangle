@@ -86,3 +86,7 @@ cmake-build-*/
 **/sources.json
 *.tar.*
 /RELEASE_CANDIDATE_VERIFICATION.md
+/docs/interview.md
+/docs/remediation/BLOCKERS.md
+/docs/remediation/REMAINING_TASKS.md
+/docs/design/TASKS.md

@@ -110,7 +110,7 @@ TickTangle/
 |---|---|
 | [README.md](../../README.md) | Navigation entry point. Line 7 gives the reading order; its local links reach all 21 other originals. |
 | [PROJECT_PLAN.md](PROJECT_PLAN.md) | Controlling scope. Decisions A1–A7 start at line 9, routes at 19 and change tracking at 40. |
-| [TASKS.md](TASKS.md) | Pending work, dependencies, hours and definitions of done. Start at line 7; check route-specific conditions at 53 and 67. |
+| Internal task register (archived) | Pending work, dependencies, hours and definitions of done. Start at line 7; check route-specific conditions at 53 and 67. |
 | [REFERENCES.md](REFERENCES.md) | 11 market and 14 systems source keys, starting at lines 9 and 25. Line 40 records access limitations. Not a package manifest. |
 | [00_EXECUTIVE_SUMMARY.md](00_EXECUTIVE_SUMMARY.md) | Pilot rationale, competing perspectives and proposed minimum outcome at line 29. |
 | [01_LEARNING_GUIDE.md](01_LEARNING_GUIDE.md) | Order-book exercise at line 24, clock distinctions at 35, queue and concurrency prerequisites at 47 and 87. |
