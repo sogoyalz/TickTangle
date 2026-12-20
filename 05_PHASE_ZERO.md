@@ -1,6 +1,6 @@
 # 05 · Four-week falsification pilot
 
-**Decision, not demo:** is there enough isolation-recoverable expiration at normal speed to justify months of engineering? Budget 42 focused hours. Stop at the time cap and mark unresolved gates inconclusive. A Python loop over billions of full books is not the pilot. [Tasks](TASKS.md) · [definitions](03_RESEARCH_FORMULATION.md) · [data links](04_DATASET_GUIDE.md).
+**Decision, not demo:** is there enough isolation-recoverable expiration at normal speed to justify months of engineering? Budget 42 focused hours. Stop at the time cap and mark unresolved gates inconclusive. A Python loop over billions of full books is not the pilot. [Tasks](docs/design/TASKS.md) · [definitions](docs/design/03_RESEARCH_FORMULATION.md) · [data links](04_DATASET_GUIDE.md).
 
 ## Week 1 · Mechanics before scale
 
@@ -10,7 +10,7 @@ Use standard Python (csv, heapq, zipfile, decimal, hashlib), optionally NumPy an
 
 1. Predeclare targets AAPL, MSFT, NVDA, TSLA, AMZN, INTC, CSCO, QQQ, SPY and IBM if present; report missing ones. Include ETFs as a separate stratum. The claim is for these targets, not the whole market. Use all symbols for competing work. Full-day training traffic Dec 8 if feasible; minimum aligned pilot windows **10:00–10:05, 12:00–12:05, 15:30–15:35 ET** Dec 8 and 9. These are comparison windows, not guaranteed calm. Dec 10 13:55–14:05 is optional development stress, never a substitute for normal periods.
 2. Benchmark a bounded prefix for throughput and RAM first. Estimated wall hours = expected uncompressed bytes / sustained decoded bytes/s / 3600. Sequential gzip cannot be randomly entered at noon. Stream from initialization through the final successor or boundary. Count all jobs by type and ticker, maintain full state **only on targets**, and track control messages. Outside windows still carry worker finish and book state. If storing windows only, save initialization/checkpoints and replay from a demonstrated idle point for each assignment; never assume reset at the cut. Label by arrival in window; read beyond for deadlines.
-3. Minimal future reader: big-endian length, type, locate, time, R/H/S and [order deltas](08_ORDER_BOOK_DESIGN.md). A compiled streaming reducer or verified existing parser is preferable if the Python prefix predicts >6 unattended hours/day. Keep parsing, training summaries and event reduction separate. No lossy subsampling of competitors. If raw decoding overruns the cap, defer the decision to P2; do not manufacture a verdict.
+3. Minimal future reader: big-endian length, type, locate, time, R/H/S and [order deltas](docs/design/08_ORDER_BOOK_DESIGN.md). A compiled streaming reducer or verified existing parser is preferable if the Python prefix predicts >6 unattended hours/day. Keep parsing, training summaries and event reduction separate. No lossy subsampling of competitors. If raw decoding overruns the cap, defer the decision to P2; do not manufacture a verdict.
 4. First day: summary of counts, work and peaks for **all** symbols. Construct stable hash, count-balanced and individual peak maps using Dec 8 only. Second day: stream both shared and own-symbol clocks per cost, two and four workers; one worker is a diagnostic. A fixed unseen-symbol rule and the same jobs apply to all maps. Avoid a Cartesian sweep at first: use 300 ns for comparisons, other costs for hash and count, expanding only as needed. Replay 1× only. Re-run with all baselines after calibration before promotion.
 
 ### A cheaper check before implementing any order book
@@ -21,7 +21,7 @@ If this count is below 100 across the two pilot dates for every plausible cost, 
 
 ## Cost sanity
 
-[CppTrader, M10](REFERENCES.md) reports 24 ns/message for a handler and 309 ns/message in one market-manager example, both tied to benchmark throughput and distinct work. They are neither percentiles nor your measured service costs. Use **50, 100, 300, 600, 1,000 ns per state job** as hypothetical brackets, not as five confirmations. No delays inserted into native code. Label the largest two exploratory. If only stretched assumptions yield a result, pause.
+[CppTrader, M10](docs/design/REFERENCES.md) reports 24 ns/message for a handler and 309 ns/message in one market-manager example, both tied to benchmark throughput and distinct work. They are neither percentiles nor your measured service costs. Use **50, 100, 300, 600, 1,000 ns per state job** as hypothetical brackets, not as five confirmations. No delays inserted into native code. Label the largest two exploratory. If only stretched assumptions yield a result, pause.
 
 For calibration, later time repeated blocks of real in-memory jobs and verified state transitions without I/O. Record machine, input mix, working set, empty harness and batching. For each type, sample intervals in representative mixes; include lookup, mutation and visibility check, not time waiting for input. Compare predicted block sums to held-back actual blocks, stratify by message type and hot/cold symbol; include dispersion and a sensitivity with observed cost sequences held fixed across maps. If aggregate error exceeds 20% on a held-back mix or rankings depend on unsupported cost choices, withhold a native-cost conclusion. The threshold is a planning choice. Without a matching benchmark the pilot can green-light **calibration only**.
 
@@ -43,7 +43,7 @@ Store `inventory.csv` (date, symbol, type, jobs, effective-time inversions), `bu
 
 ## Decision table · set before viewing outcomes
 
-These are **engineering screens, not statistical or financial significance**. Use two workers as the primary pilot, four as sensitivity, 1× hash with the fixed seed in [placement](11_PLACEMENT_ALGORITHMS.md). Require reconciled inputs, exact fixtures, no unresolved gaps, at least 100,000 eligible pooled target versions across both dates and observations on each date. Report counts by target, date and interval. Less coverage means insufficient evidence, not zero effect.
+These are **engineering screens, not statistical or financial significance**. Use two workers as the primary pilot, four as sensitivity, 1× hash with the fixed seed in [placement](docs/design/11_PLACEMENT_ALGORITHMS.md). Require reconciled inputs, exact fixtures, no unresolved gaps, at least 100,000 eligible pooled target versions across both dates and observations on each date. Report counts by target, date and interval. Less coverage means insufficient evidence, not zero effect.
 
 |Observation|Action|
 |---|---|

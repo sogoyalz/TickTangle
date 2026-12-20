@@ -54,7 +54,7 @@ The working directory contained `TickTangle/` and `TickTangle-Blueprint.zip`. Th
 
 ## 1. Project overview
 
-**Verified stage.** [The master plan](PROJECT_PLAN.md) identifies a single-student design, version 0.1, targeting August 31, 2027 (`PROJECT_PLAN.md:3`). The decision log records design only (`PROJECT_PLAN.md:44`). The task list is explicitly pending (`TASKS.md:1`), and the test specification explicitly says the tests have not run (`15_TESTING_STRATEGY.md:3`). These statements agree with the physical inventory, not just `README.md:5`.
+**Verified stage.** [The master plan](../../PROJECT_PLAN.md) identifies a single-student design, version 0.1, targeting August 31, 2027 (`PROJECT_PLAN.md:3`). The decision log records design only (`PROJECT_PLAN.md:44`). The task list is explicitly pending (`TASKS.md:1`), and the test specification explicitly says the tests have not run (`15_TESTING_STRATEGY.md:3`). These statements agree with the physical inventory, not just `README.md:5`.
 
 **Problem.** A shared service must maintain multiple instruments' displayed orders. Even when it applies every update correctly and in order, a price can finish processing after the next distinct price arrives. The question is how often competing work makes the difference, and how much a different assignment can actually recover with the same number of workers. A consumer interested in only one stock may instead filter traffic; that is a different workload (`03_RESEARCH_FORMULATION.md:3`).
 
@@ -108,23 +108,23 @@ TickTangle/
 
 | File | Responsibility and useful starting point |
 |---|---|
-| [README.md](README.md) | Navigation entry point. Line 7 gives the reading order; its local links reach all 21 other originals. |
-| [PROJECT_PLAN.md](PROJECT_PLAN.md) | Controlling scope. Decisions A1–A7 start at line 9, routes at 19 and change tracking at 40. |
+| [README.md](../../README.md) | Navigation entry point. Line 7 gives the reading order; its local links reach all 21 other originals. |
+| [PROJECT_PLAN.md](../../PROJECT_PLAN.md) | Controlling scope. Decisions A1–A7 start at line 9, routes at 19 and change tracking at 40. |
 | [TASKS.md](TASKS.md) | Pending work, dependencies, hours and definitions of done. Start at line 7; check route-specific conditions at 53 and 67. |
 | [REFERENCES.md](REFERENCES.md) | 11 market and 14 systems source keys, starting at lines 9 and 25. Line 40 records access limitations. Not a package manifest. |
 | [00_EXECUTIVE_SUMMARY.md](00_EXECUTIVE_SUMMARY.md) | Pilot rationale, competing perspectives and proposed minimum outcome at line 29. |
 | [01_LEARNING_GUIDE.md](01_LEARNING_GUIDE.md) | Order-book exercise at line 24, clock distinctions at 35, queue and concurrency prerequisites at 47 and 87. |
 | [02_LITERATURE_REVIEW.md](02_LITERATURE_REVIEW.md) | Prior-art comparisons and limitations. Line 32 frames a research gap, not a verified exclusivity claim. |
 | [03_RESEARCH_FORMULATION.md](03_RESEARCH_FORMULATION.md) | Normative observer, eligibility, clocks, equations and denominators at lines 7, 11, 13, 19 and 28. |
-| [04_DATASET_GUIDE.md](04_DATASET_GUIDE.md) | Candidate sources, historical dates, clock quality and private acquisition rules at lines 17, 25, 40 and 52. |
-| [05_PHASE_ZERO.md](05_PHASE_ZERO.md) | Pilot selection, no-book count bound, calibration, pseudocode and decision rules at lines 11, 18, 26, 30 and 46. |
+| [04_DATASET_GUIDE.md](../../04_DATASET_GUIDE.md) | Candidate sources, historical dates, clock quality and private acquisition rules at lines 17, 25, 40 and 52. |
+| [05_PHASE_ZERO.md](../../05_PHASE_ZERO.md) | Pilot selection, no-book count bound, calibration, pseudocode and decision rules at lines 11, 18, 26, 30 and 46. |
 | [06_SYSTEM_ARCHITECTURE.md](06_SYSTEM_ARCHITECTURE.md) | Proposed components, three diagrams and logical record fields. Interface table begins at line 42. |
 | [07_TECHNOLOGY_STACK.md](07_TECHNOLOGY_STACK.md) | Default vs optional tools at lines 7–16; exclusions at 18. |
 | [08_ORDER_BOOK_DESIGN.md](08_ORDER_BOOK_DESIGN.md) | Framing, message transitions, order/level representation and state checks at lines 7, 11, 23 and 38. |
 | [09_REPLAY_AND_CONCURRENCY.md](09_REPLAY_AND_CONCURRENCY.md) | Logical vs native execution; intended time, ring contract and measurement gates at lines 5, 12, 19 and 25. |
 | [10_INTERFERENCE_PROFILER.md](10_INTERFERENCE_PROFILER.md) | Paired virtual clocks at line 7; invented receipt at 16; individual-removal pitfalls at 45. |
 | [11_PLACEMENT_ALGORITHMS.md](11_PLACEMENT_ALGORITHMS.md) | Key normalization and seed, workload features, policies and sparse fallback at lines 3, 7, 11 and 37. |
-| [12_EXPERIMENTAL_DESIGN.md](12_EXPERIMENTAL_DESIGN.md) | Date separation at line 9, X0–X14 at 19, placebo at 35, practical and uncertainty rules at 39. |
+| [12_EXPERIMENTAL_DESIGN.md](../../12_EXPERIMENTAL_DESIGN.md) | Date separation at line 9, X0–X14 at 19, placebo at 35, practical and uncertainty rules at 39. |
 | [13_HARDWARE_GUIDE.md](13_HARDWARE_GUIDE.md) | Local, borrowed and campus options; unconfirmed access at 15; capacity worksheet at 33. |
 | [14_REPOSITORY_STRUCTURE.md](14_REPOSITORY_STRUCTURE.md) | Future layout and boundaries at lines 6 and 24, publication hygiene at 30, CI at 32 and receipts at 34. |
 | [15_TESTING_STRATEGY.md](15_TESTING_STRATEGY.md) | 16 proposed fixtures beginning at line 7; six test layers at 26; state equivalence argument at 33. |

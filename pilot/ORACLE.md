@@ -2,7 +2,7 @@
 
 ## Displayed book
 
-Prices and quantities come from the invented example in [the learning guide](../01_LEARNING_GUIDE.md#lesson-1--market-as-a-changing-list). Each row is the state after the listed mutation. Prices are in dollars.
+Prices and quantities come from the invented example in [the learning guide](../docs/design/01_LEARNING_GUIDE.md#lesson-1--market-as-a-changing-list). Each row is the state after the listed mutation. Prices are in dollars.
 
 | Mutation | Bid levels, best first | Ask levels, best first | Best price pair changed? |
 |---|---|---|---|
@@ -15,7 +15,7 @@ Prices and quantities come from the invented example in [the learning guide](../
 
 ## FIFO and deadlines
 
-The following hand calculations use the invented F1–F8 jobs from [the test specification](../15_TESTING_STRATEGY.md). All times in this table are microseconds. Shared service begins at the later of arrival and the previous worker finish. Isolated service uses the previous same-symbol finish. Completion at the deadline counts as expiration.
+The following hand calculations use the invented F1–F8 jobs from [the test specification](../docs/design/15_TESTING_STRATEGY.md). All times in this table are microseconds. Shared service begins at the later of arrival and the previous worker finish. Isolated service uses the previous same-symbol finish. Completion at the deadline counts as expiration.
 
 | Fixture | Shared work intervals in feed order | Shared start | Shared finish | Isolated finish | Deadline | E | I | P |
 |---|---|---:|---:|---:|---:|---:|---:|---:|

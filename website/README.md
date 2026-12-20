@@ -74,7 +74,7 @@ Open **Interference → FIFO editor** or the [rival comparison](index.html#rival
 
 ### Computation and private files
 
-The synthetic editor allows at most 24 jobs. Both modes allow up to ten rivals and four million job visits, calculated as the number of input jobs times the number of subsets. Larger comparisons are declined in full. The profiler still supports manually selected removals. See the [intervention specification](../10_INTERFERENCE_PROFILER.md) for the assumptions behind replay from a worker idle boundary.
+The synthetic editor allows at most 24 jobs. Both modes allow up to ten rivals and four million job visits, calculated as the number of input jobs times the number of subsets. Larger comparisons are declined in full. The profiler still supports manually selected removals. See the [intervention specification](../docs/design/10_INTERFERENCE_PROFILER.md) for the assumptions behind replay from a worker idle boundary.
 
 The [calculation](rivals.js) caches one finish per subset. With k rivals, a particular set of j rivals precedes the next symbol in j! × (k − j − 1)! orders. The calculation uses integer weights to average over all k! orders. Both ordered sums and the exact mean allocations must reconcile with the shared finish minus the isolated finish. The display may round. The export keeps each numerator and the common denominator as decimal strings. Each bit in the removal mask corresponds to the same position in the sorted rival list, starting at the least significant bit.
 

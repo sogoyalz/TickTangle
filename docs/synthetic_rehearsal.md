@@ -34,7 +34,7 @@ Check launches.jsonl even on exit zero. Withheld means the experiment ran and fa
 1. Obtain allocation, permission for any data movement, and a recorded counter policy. Use the host receipt and compare it against the scheduler allocation. Inspect `lscpu -e=CPU,CORE,SOCKET,NODE,ONLINE` and available governors. Reserve distinct physical cores on one node. Account for siblings, competing tasks and memory placement.
 2. Record compiler and binary digests, operating system, power and thermal conditions, scheduling interruptions and the process mask. Check per-thread CPU residency independently. A process mask alone cannot guarantee worker placement. The portable development runner does not set worker affinity.
 3. Before opening any evaluation window, freeze the permitted windows, paired order, input identity, worker placement, validity thresholds and complete failure ledger. Require initialized prefixes, timing coverage, equal serial state, clock checks, measurement gates, and an independently reviewed exclusion record. Keep unpaced capacity separate from deadline outcomes.
-4. If access or isolation is uncertain, keep the work at development scope. Do not run a transfer experiment. See the [hardware guide](../13_HARDWARE_GUIDE.md) and [replay contract](../09_REPLAY_AND_CONCURRENCY.md).
+4. If access or isolation is uncertain, keep the work at development scope. Do not run a transfer experiment. See the [hardware guide](design/13_HARDWARE_GUIDE.md) and [replay contract](design/09_REPLAY_AND_CONCURRENCY.md).
 
 ## Reading the study output
 

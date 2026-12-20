@@ -1,6 +1,6 @@
 # 16 · Risk register and cut list
 
-L/M/H are planning judgments, not observed probabilities. Owner is the student for each row. Revisit at phase boundaries and log residual risk in [the plan](PROJECT_PLAN.md).
+L/M/H are planning judgments, not observed probabilities. Owner is the student for each row. Revisit at phase boundaries and log residual risk in [the plan](../../PROJECT_PLAN.md).
 
 |ID / risk|Likelihood|Impact|First warning|Validation|Mitigation|Fallback|
 |---|---|---|---|---|---|---|

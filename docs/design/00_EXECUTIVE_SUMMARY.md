@@ -26,7 +26,7 @@ These are analytical perspectives from this review, not endorsements by three in
 
 ## Finish line and first steps
 
-**MVP:** an independently checked displayed-book reconstruction for chosen targets, preserved background traffic, deterministic shared and own clocks, hash versus a simple baseline, event witnesses, a held-out descriptive comparison and a synthetic demonstration. Estimate **230 hours** reduced, **292** research without native replay, **360** full planned route; extra learning can consume the buffer. Aim for 8–10 hours/week in term and 12–15 in summer. See [master plan](PROJECT_PLAN.md) for dates and contingencies.
+**MVP:** an independently checked displayed-book reconstruction for chosen targets, preserved background traffic, deterministic shared and own clocks, hash versus a simple baseline, event witnesses, a held-out descriptive comparison and a synthetic demonstration. Estimate **230 hours** reduced, **292** research without native replay, **360** full planned route; extra learning can consume the buffer. Aim for 8–10 hours/week in term and 12–15 in summer. See [master plan](../../PROJECT_PLAN.md) for dates and contingencies.
 
 **First five actions when development is authorized** ([task definitions](TASKS.md)):
 
@@ -36,4 +36,4 @@ These are analytical perspectives from this review, not endorsements by three in
 4. P0-T04: merge five small streams and derive price-version lifetimes; repeat with reverse tie order.
 5. P0-T05: verify shared and isolated calculations on fixtures, then on the small sample. No prevalence claim.
 
-**Beyond Phase Zero:** the [full gate](05_PHASE_ZERO.md) requires intact input, correct fixtures, ≥100,000 eligible target versions, ≥100 isolation-recoverable misses, ≥1 per 10,000, spread over both dates and multiple minutes, at adjacent plausible costs. If only an upper bound is available, authorize at most missing reconstruction/calibration work, not an optimizer. Recheck after measuring costs. Stop or narrow if it fails. Only a persistent residual after strong baselines justifies a new placement method.
+**Beyond Phase Zero:** the [full gate](../../05_PHASE_ZERO.md) requires intact input, correct fixtures, ≥100,000 eligible target versions, ≥100 isolation-recoverable misses, ≥1 per 10,000, spread over both dates and multiple minutes, at adjacent plausible costs. If only an upper bound is available, authorize at most missing reconstruction/calibration work, not an optimizer. Recheck after measuring costs. Stop or narrow if it fails. Only a persistent residual after strong baselines justifies a new placement method.

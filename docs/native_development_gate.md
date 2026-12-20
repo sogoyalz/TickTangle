@@ -80,3 +80,7 @@ and the fuzz smoke check. Use another Clang build with `-fsanitize=thread`
 in both `CMAKE_CXX_FLAGS` and `CMAKE_EXE_LINKER_FLAGS` for TSan. Run CTest
 in each build directory. The placement tests require a Python interpreter
 with NumPy available.
+
+### Check a development run before comparison
+
+Keep the entire output, including warm-ups and invalid trials. Use a new output filename on each launch. After the exporter exits successfully run `python3 -B tools/qualify_pairs.py path/to/trials.csv`. A nonzero result withholds the comparison. Passing checks the fixed 44-row design and timing fields. It does not establish CPU exclusivity, acceptable probe bias or portable latency.
