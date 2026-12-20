@@ -1,6 +1,6 @@
 # 14 · Proposed repository, not a scaffold
 
-Only the research documents exist here. If development is approved, keep [PROJECT_PLAN.md](../../PROJECT_PLAN.md), [TASKS.md](TASKS.md), a navigable README and a chosen code license at the root. These are future paths, not promises of working commands.
+Only the research documents exist here. If development is approved, keep [PROJECT_PLAN.md](PROJECT_PLAN.md), [TASKS.md](TASKS.md), a navigable README and a chosen code license at the root. These are future paths, not promises of working commands.
 
 ```text
 TickTangle/

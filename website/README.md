@@ -58,7 +58,7 @@ The [matrix runner](visibility_matrix.cjs) covers seven generated books, one, tw
 
 For a native cross-check, build `order_book_trace` and `replay_rows` in the same build directory. Run `python3 -B website/check_visibility.py build/dev build/visibility-run` with the actual build directory as the first argument. The independent [Python scan](check_visibility.py) groups native book snapshots and joins them to native job clocks. Only the primary rule has native version labels. Run `node website/check_visibility_matrix.cjs build/visibility-challenges` with another fresh folder for the rejection cases.
 
-This implements the generated [X11 diagnostic](../12_EXPERIMENTAL_DESIGN.md). The [frozen comparison](../docs/analysis_protocol_v1.md) retains its price-only rule and final group barrier. No alternate rule or historical outcome is promoted.
+This implements the generated [X11 diagnostic](../docs/design/12_EXPERIMENTAL_DESIGN.md). The [frozen comparison](../docs/analysis_protocol_v1.md) retains its price-only rule and final group barrier. No alternate rule or historical outcome is promoted.
 
 ## Compare rival removals
 
@@ -121,7 +121,7 @@ With the generated five sessions, the aligned training workload has 141 shared b
 
 The [calculation](shifts.js) uses one continuous PCG64 stream seeded with 1729. For each trial, in symbol, date and five-minute block order, a draw selects a whole-bucket circular offset for each occupied block. Rejection before modulo avoids a biased final range. Every symbol keeps its own work and peak in each block. The first shift reproduces the single rotated control in the calendar. Every map is fitted before scoring these controls. Only identical assignment tables reuse a replay, and all 99 trials count toward the percentile. Day weights and rank comparisons use exact integer arithmetic before display rounding.
 
-This is an exploratory viewer check of [X4](../12_EXPERIMENTAL_DESIGN.md). The [Python development route](../docs/placement_baselines.md#development-sensitivity-and-shifted-training-control) separately selects settings and uses its own random stream. The calendar has already been inspected. A shift is neither a new session nor a test of significance. The check leaves the [frozen study](../docs/analysis_protocol_v1.md) unchanged.
+This is an exploratory viewer check of [X4](../docs/design/12_EXPERIMENTAL_DESIGN.md). The [Python development route](../docs/placement_baselines.md#development-sensitivity-and-shifted-training-control) separately selects settings and uses its own random stream. The calendar has already been inspected. A shift is neither a new session nor a test of significance. The check leaves the [frozen study](../docs/analysis_protocol_v1.md) unchanged.
 
 ### Inspect a latency percentile
 

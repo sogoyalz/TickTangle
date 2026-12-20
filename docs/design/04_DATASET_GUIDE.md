@@ -1,6 +1,6 @@
 # 04 · Data you can actually start with
 
-**First:** after checking terms, AAPL depth 10 below. Then the other four ZIPs. **First raw feed:** Dec 8, 2025, then Dec 9. Avoid buying data. Dates are US Eastern session dates; decimal GB. [Provider references M5–M9](docs/design/REFERENCES.md). Availability is a point check, not a promise or a license. No whole archive was fetched, verified end-to-end or analyzed for this guide.
+**First:** after checking terms, AAPL depth 10 below. Then the other four ZIPs. **First raw feed:** Dec 8, 2025, then Dec 9. Avoid buying data. Dates are US Eastern session dates; decimal GB. [Provider references M5–M9](REFERENCES.md). Availability is a point check, not a promise or a license. No whole archive was fetched, verified end-to-end or analyzed for this guide.
 
 ## A · Small mechanics exercise, not the market
 
@@ -33,7 +33,7 @@ Easy CSV. Read only time, event type and first four book fields initially. Parse
 
 Other dated gzip entries visible at the root, listing only, not individually verified: [Jan 30 2019](https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/01302019.NASDAQ_ITCH50.gz), [Mar 27 2019](https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/03272019.NASDAQ_ITCH50.gz), [Jul 30 2019](https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/07302019.NASDAQ_ITCH50.gz), [Aug 30 2019](https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/08302019.NASDAQ_ITCH50.gz), [Oct 18 2019](https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/S101819-v50.txt.gz), [Oct 30 2019](https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/10302019.NASDAQ_ITCH50.gz), [Dec 30 2019](https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/12302019.NASDAQ_ITCH50.gz), [Jan 30 2020](https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/01302020.NASDAQ_ITCH50.gz), [Jul 13 2021](https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/S071321-v50.txt.gz), [Aug 13 2021](https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/S081321-v50.txt.gz), [Nov 28 2025](https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/S112825-v50.txt.gz), [Jun 12 2026](https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/S061226-v50.txt.gz). Range ~3.5–17.9 GB. Treat short sessions separately. Two May names omit the year; a February 2022 subdirectory timed out. A checksum-only listing is not a verified dataset. Do not guess missing dates.
 
-Moderate difficulty: gzip stream of length-framed TotalView records, not text despite name. Venue-wide Nasdaq displayed orders, not all venues, hidden intentions or the national best price. Count unique directory entries, observed active instruments and eligibility separately per day. Timestamp is six-byte ns since midnight, not wall-clock receipt or accuracy certification. [Message coverage and reconstruction](docs/design/08_ORDER_BOOK_DESIGN.md). Good for historical cross-symbol order and conditional arrival models. Missing packet boundaries, serialization, network jitter and receiver batching can invent spacing or suppress/shift coincidences. The direction of bias is unknown.
+Moderate difficulty: gzip stream of length-framed TotalView records, not text despite name. Venue-wide Nasdaq displayed orders, not all venues, hidden intentions or the national best price. Count unique directory entries, observed active instruments and eligibility separately per day. Timestamp is six-byte ns since midnight, not wall-clock receipt or accuracy certification. [Message coverage and reconstruction](08_ORDER_BOOK_DESIGN.md). Good for historical cross-symbol order and conditional arrival models. Missing packet boundaries, serialization, network jitter and receiver batching can invent spacing or suppress/shift coincidences. The direction of bias is unknown.
 
 ## C · Clock audit, conditional extension
 
@@ -45,10 +45,10 @@ Compare both clocks on **these same decoded messages**; never compare this day t
 
 ## D · Synthetic, always available
 
-Author the [tiny fixtures](docs/design/15_TESTING_STRATEGY.md) later: invented IDs, integer ns, add/execute/delete/replace, halt and packet flags, 1–4 symbols, kilobytes, no trading date or vendor data. Easy and exact. Deterministic burst trains and independent shifted streams test causality under the model, never prevalence. Use a chosen license only for your own material.
+Author the [tiny fixtures](15_TESTING_STRATEGY.md) later: invented IDs, integer ns, add/execute/delete/replace, halt and packet flags, 1–4 symbols, kilobytes, no trading date or vendor data. Easy and exact. Deterministic burst trains and independent shifted streams test causality under the model, never prevalence. Use a chosen license only for your own material.
 
 ## Acquisition contract for development, not performed here
 
 1. Check applicable provider/exchange terms for local research, institutional transfer, derived publication and retention. Public download is not permission to republish. Ask for written clarification if uncertain. No raw or reconstructible traces in Git, public CI, slides or shared storage. No bypassing access controls.
 2. Record URL, date, size, terms decision, version, free disk and maximum bytes. Download manually to private temporary storage, check status and size, stream SHA-256, compare provider checksum if understood, verify gzip/ZIP integrity to EOF, then rename locally. Personal SHA-256 detects subsequent changes, not source authenticity.
-3. Read each raw day once if practical. Persist compact features and a few initialized windows, not CSV dumps. Keep a rerun manifest before retiring any local copy per terms. If disk or repeat access is uncertain, reserve space for the two pilot days first. Freeze date roles before opening outcomes. See [hardware](docs/design/13_HARDWARE_GUIDE.md).
+3. Read each raw day once if practical. Persist compact features and a few initialized windows, not CSV dumps. Keep a rerun manifest before retiring any local copy per terms. If disk or repeat access is uncertain, reserve space for the two pilot days first. Freeze date roles before opening outcomes. See [hardware](13_HARDWARE_GUIDE.md).

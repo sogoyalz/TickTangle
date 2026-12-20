@@ -1,6 +1,6 @@
 # Evidence ledger
 
-Research cutoff: 13 December 2026. Source keys below are used throughout the [blueprint](../../README.md). Dates denote the edition cited, not necessarily initial invention. A web page with no stable publication date is labeled live. No benchmark was reproduced. For data access checks and exact links see [the catalog](../../04_DATASET_GUIDE.md). Where an identifier was not confirmed, use the linked primary document rather than guessing a DOI.
+Research cutoff: 13 December 2026. Source keys below are used throughout the [blueprint](../../README.md). Dates denote the edition cited, not necessarily initial invention. A web page with no stable publication date is labeled live. No benchmark was reproduced. For data access checks and exact links see [the catalog](04_DATASET_GUIDE.md). Where an identifier was not confirmed, use the linked primary document rather than guessing a DOI.
 
 ## Market infrastructure and market data
 

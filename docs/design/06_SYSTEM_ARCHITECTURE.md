@@ -1,6 +1,6 @@
 # 06 · Architecture: one trace, three different questions
 
-**What state was correct?** A serial reference. **What would have happened under fixed costs?** A logical-clock simulator. **What actually happened on this computer?** A separately instrumented replay. Python assembles the study, never directs individual hot-path jobs. Scope and order are controlled by [the plan](../../PROJECT_PLAN.md).
+**What state was correct?** A serial reference. **What would have happened under fixed costs?** A logical-clock simulator. **What actually happened on this computer?** A separately instrumented replay. Python assembles the study, never directs individual hot-path jobs. Scope and order are controlled by [the plan](PROJECT_PLAN.md).
 
 ```mermaid
 flowchart LR

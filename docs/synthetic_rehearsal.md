@@ -121,7 +121,7 @@ The timing reader obtains all supported nearest ranks in one ordered query per p
 
 ## Two-day development pilot
 
-The [pilot specification](../05_PHASE_ZERO.md) asks how frequently queueing behind other symbols can make a quote expire. Use this separate rehearsal to check the arithmetic and storage layout on two generated sessions.
+The [pilot specification](design/05_PHASE_ZERO.md) asks how frequently queueing behind other symbols can make a quote expire. Use this separate rehearsal to check the arithmetic and storage layout on two generated sessions.
 
 ```sh
 umask 077
@@ -165,7 +165,7 @@ Each session starts at initialization. Every job competes on its assigned worker
 * `versions.csv.gz` contains the three finishes together, once per version, cost and worker count. Blank deadlines are censored. `lifetimes.csv` counts each eligible version once, regardless of map or setting. Divide cumulative count by eligible count for the empirical distribution. Added delay is shared finish minus own finish. Nearest-rank tails require at least 100 higher ranks and two quote episodes. Empty cells have no rates. Missing targets appear in `session.json`.
 * `buckets.csv.gz` stores nonempty buckets inside the windows. Index zero starts at 09:30 ET. The full-session demand summaries use occupied buckets. Work in the bucket file and the per-worker peak sums in `headroom.csv` assume 300 ns. Sums of individual peaks need not occur together.
 * The occupancy heatmap uses the first day's ten most frequently active instruments. At both bucket widths, the high threshold is the lowest count among the top one percent of occupied first-day buckets rounded up, including ties. The overlap file compares target high buckets containing another high name against 19 deterministic per-symbol circular rotations within each window. These controls do not alter queue inputs. They are descriptive only.
-* `witnesses.json` retains up to ten two-worker hash examples per cost per day. A separate scalar replay checks their shared and own finishes from the last idle point. The mechanical floor in `screen.json` cannot sign a gate, select a cost, or authorize an evaluation. Check the [decision table](../05_PHASE_ZERO.md) and inspect individual witnesses before any decision.
+* `witnesses.json` retains up to ten two-worker hash examples per cost per day. A separate scalar replay checks their shared and own finishes from the last idle point. The mechanical floor in `screen.json` cannot sign a gate, select a cost, or authorize an evaluation. Check the [decision table](design/05_PHASE_ZERO.md) and inspect individual witnesses before any decision.
 
 * `removals.csv` records one counterfactual per selected competitor in each two-worker hash witness. Rank competitors by descending job count in the busy period, then by symbol. Check up to ten and report both the total and selected counts. The replay drops that competitor's jobs from the entire period while preserving the order and timestamps of every other job. A finish equal to the deadline still expires. A witness can have several individually sufficient removals or none. Do not add the saved times or count intervention rows as separate missed quotes.
 

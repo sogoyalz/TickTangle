@@ -1,6 +1,6 @@
 # 17 · Publish the evidence, not a promised speedup
 
-Draft structure for an eventual report. No findings are available yet. [Evidence definitions](03_RESEARCH_FORMULATION.md) · [matrix](../../12_EXPERIMENTAL_DESIGN.md) · [sources](REFERENCES.md).
+Draft structure for an eventual report. No findings are available yet. [Evidence definitions](03_RESEARCH_FORMULATION.md) · [matrix](12_EXPERIMENTAL_DESIGN.md) · [sources](REFERENCES.md).
 
 |Section|Question and required exhibit|
 |---|---|
