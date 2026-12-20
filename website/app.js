@@ -94,7 +94,7 @@ function go(name) {
   if (route!==name) history.pushState(null,'','#'+name);
   setRoute();
 }
-all('nav a,.brand').forEach(a=>a.onclick=e=>{e.preventDefault();go(a.hash.slice(1))});
+all('nav a,.brand[href="#replay"]').forEach(a=>a.onclick=e=>{e.preventDefault();go(a.hash.slice(1))});
 window.onpopstate=setRoute;
 function load(raw,name,id,result=TT.decode(raw)) {
   pause();

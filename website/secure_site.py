@@ -7,8 +7,8 @@ import os
 from pathlib import Path
 import re
 
-from bundle import ROOT, bundle, publish
-from showcase import landing_page
+from bundle import ROOT, publish
+from showcase import landing_page, workspace_page
 
 HEADERS = {
     "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'",
@@ -34,7 +34,7 @@ def validate_landing(html):
 def build(destination):
     landing = landing_page()
     validate_landing(landing)
-    workspace = bundle()
+    workspace = workspace_page()
     if "script-src 'sha256-" not in workspace or "connect-src 'none'" not in workspace:
         raise ValueError("Missing workspace security policy")
     config = {"headers": [{"source": "/(.*)", "headers": [

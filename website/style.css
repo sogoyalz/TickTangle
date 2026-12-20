@@ -831,3 +831,16 @@ pre{background:#0c0f17;border-radius:6px;white-space:pre-wrap;padding:14px;color
  #loopBar button,#configureLoop,#loopForm button{min-height:44px}
 }
 @media(max-width:390px){#navigateReplay span{font-size:10px}}
+
+/* Keep playback and chart positions stable during navigation. */
+.head .brand:hover{color:var(--accent)}
+@media(prefers-reduced-motion:no-preference){
+ @view-transition{navigation:auto}
+ @keyframes panelEnter{from{opacity:.35;transform:translateY(5px)}to{opacity:1;transform:none}}
+ .page:not([hidden]){animation:panelEnter .18s ease-out}
+ .head nav a,.head .brand{transition:color .18s ease}
+ button:active:not(:disabled){transform:translateY(1px)}
+}
+@media(prefers-reduced-motion:reduce){
+ *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}

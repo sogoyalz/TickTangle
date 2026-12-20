@@ -10,6 +10,7 @@ const url=require('node:url').pathToFileURL(require('node:path').resolve(__dirna
   page.on('pageerror',e=>errors.push(e.message));
   await page.route(/^https?:/,r=>{errors.push('network');return r.abort()});
   for(const width of [375,1280]){
+   await page.emulateMedia({reducedMotion:width===375?'reduce':'no-preference'});
    await page.setViewportSize({width,height:800});
    await page.goto(url);
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -35,7 +36,11 @@ const url=require('node:url').pathToFileURL(require('node:path').resolve(__dirna
    await page.goto(url);
    await page.locator('a[href="workspace.html#'+id+'"]').first().click();
    await page.waitForSelector('#'+id);
-   if(id==='replay')await page.click('#play');
+   if(id==='replay'){
+    await page.click('#play');
+    await page.click('.brand');
+    await page.waitForSelector('#tour');
+   }
   }
   assert.deepEqual(errors,[]);
   console.log('Showcase passed',engine.name());
