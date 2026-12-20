@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-Q+6qXNnMYRV2Q9moDre8IMIcU5HhHI7jIspYcUDtxpc='; script-src 'sha256-ZQUzyiDdmDb6/g1H6a3xwAM0CWh8UQV0OHBBeA6SdKk='; base-uri 'none'; form-action 'none'; connect-src 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'sha256-LaLkbXlwyFWgqvGMWsCPlzIBtWISyIYFLwQZ0hx1/bY='; script-src 'sha256-ZQUzyiDdmDb6/g1H6a3xwAM0CWh8UQV0OHBBeA6SdKk='; base-uri 'none'; form-action 'none'; connect-src 'none'; object-src 'none'">
 <meta name="author" content="Sourav Goyal">
 <meta name="description" content="Explore TickTangle, a C++20 order book replay project by Sourav Goyal. Try the interactive queue model with synthetic market data.">
 <title>TickTangle · Order book replay</title>
@@ -19,7 +19,7 @@ strong:before{content:'▥';background:#153831;color:#bbfa84;padding:2px 7px;bor
 header{padding:8% 0;gap:5%}
 article{flex:1}
 h1,h2,h3{line-height:1.06;letter-spacing:-.05em;margin:20px 0}
-h1{font-size:clamp(46px,5.5vw,80px)}
+h1{font-size:clamp(44px,5vw,72px)}
 h2{font-size:clamp(32px,4vw,54px)}
 p{color:#49615c;max-width:52ch}
 small,label,output{font:600 13px/1.5 ui-monospace,monospace;letter-spacing:.04em}
@@ -36,7 +36,7 @@ section,footer{border-top:1px solid #bdccc4;padding:48px 0}
 .row a:hover{border-color:#087564}
 h3{font-size:24px}
 .row p{font-size:16px;margin-bottom:0}
-@media(max-width:850px){header,.row{display:block}figure{width:100%;margin-top:32px;padding:6%}.row>*{display:block;margin-top:12px}nav a:first-of-type{display:none}nav,footer{gap:10px;font-size:13px}strong{font-size:19px}section{padding:30px 0}}
+@media(max-width:850px){header,.row{display:block}figure{width:100%;margin-top:32px;padding:6%}.row>*{display:block;margin-top:12px}nav .wide{display:none}nav,footer{gap:10px;font-size:13px}strong{font-size:19px}section{padding:30px 0}}
 
 .source{background:#132e2c;color:white;text-decoration:none;padding:8px 14px;border-radius:8px}
 .source:hover{color:#bcfa89}
@@ -47,14 +47,49 @@ footer{flex-wrap:wrap}
 .flow div{display:grid;gap:8px}
 .flow div span{color:#bcfa89}
 @media(max-width:850px){.flow{flex-direction:column;gap:4px}.flow b{transform:rotate(90deg)}.flow>span,.flow div{width:100%}nav{flex-wrap:wrap}.source{padding:6px 9px}strong{letter-spacing:-.5px}}
+
+.preview{width:53%}
+.preview img{width:100%;display:block;border-radius:14px;box-shadow:0 20px 42px #132e2c30}
+.preview:hover img{outline:3px solid #41997c}
+nav a{text-decoration:none;font-weight:550}
+nav a:hover{text-decoration:underline}
+article small,section>small,.intro small{color:#216654}
+.split{display:flex;align-items:center;justify-content:space-between;gap:5%}
+.intro{width:42%}
+.row h3{margin-top:4px}
+#tour a{border-top:3px solid #43816e}
+#tour a:hover{background:#e9f4df}
+#faq{align-items:flex-start}
+.questions{flex:1}
+details{border-bottom:1px solid #bdccc4}
+summary{cursor:pointer;display:flex;justify-content:space-between;gap:16px;padding:20px 0;font-size:18px;font-weight:600;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::after{content:'+';font:24px monospace;color:#216654}
+details[open] summary::after{content:'−'}
+details p{margin:0 16px 22px 0}
+:focus-visible{outline:3px solid #23846a;outline-offset:4px}
+@media(max-width:850px){.split{display:block}.preview,.intro{display:block;width:100%}.preview{margin-top:28px}header{padding:36px 0}figure .row{display:flex}figure .row>*{margin:0}}
 </style>
-<nav><strong>TickTangle</strong><a href="#engine">Architecture</a><a href="workspace.html#replay">Open replay ↗</a><a class="source" href="https://github.com/sogoyalz/TickTangle">GitHub ↗</a></nav>
+<nav><strong>TickTangle</strong><a class="wide" href="#tour">Walkthrough</a><a class="wide" href="#engine">How it works</a><a href="#faq">FAQ</a><a class="source" href="https://github.com/sogoyalz/TickTangle">GitHub ↗</a></nav>
 <header>
 <article><small>C++20 / ORDER BOOK REPLAY</small>
-<h1>Why did this quote arrive late?</h1>
-<p>TickTangle reconstructs Nasdaq order books in C++20. In this browser simulation, two instruments share a worker. Change the time it takes to process B and watch A race its next price change.</p>
-<a class="btn" href="workspace.html#replay">Launch order book replay →</a>
-<p><small>Synthetic data · Runs in your browser</small></p></article>
+<h1>See how a quote goes stale.</h1>
+<p>Replay an order book one update at a time. See when a price changes, how long it waits in a queue, and whether another stock caused the delay.</p>
+<a class="btn" href="workspace.html#replay">Launch interactive replay →</a>
+<p><small>Synthetic data · No installation</small></p></article>
+<a class="preview" href="workspace.html#replay"><img src="../docs/images/synthetic-replay.png" alt="Open the synthetic replay with a candlestick chart, order book and event stream"></a>
+</header>
+<section id="tour"><small>01 / GUIDED TOUR</small><h2>Follow one price change</h2>
+<div class="row">
+<a href="workspace.html#replay"><h3>1. Replay a burst ↗</h3><p>Choose <b>Queue burst</b>. Press Space to pause, then step through orders with the arrow keys. Watch the highest bid and lowest ask.</p></a>
+<a href="workspace.html#dashboard"><h3>2. Find a miss ↗</h3><p>Choose <b>Recoverable misses</b>. Pick a chart interval to find an update that would have finished in time on its own queue.</p></a>
+<a href="workspace.html#interference"><h3>3. Test the cause ↗</h3><p>In the <b>FIFO editor</b>, try F15. Remove one competing stock, then both. Only removing both lets the quote finish in time.</p></a>
+</div></section>
+<section class="split"><div class="intro"><small>02 / INTERACTIVE EXAMPLE</small>
+<h2>What does four nanoseconds of waiting cost?</h2>
+<p>Two stock updates arrive at 20 ns. B goes first. A needs 4 ns to process, and its price changes again at 26 ns.</p>
+<p>Alone, A finishes at 24 ns. In the shared queue, A waits for B. <b>Drag B’s processing time down to 1 ns</b> to see A beat the deadline.</p>
+</div>
 <figure>
 <div class="row"><b>Queue timeline</b><small>TIME / NS</small></div>
 <svg viewBox="0 0 400 202" role="img" aria-label="Shared and isolated queue timelines. A arrives at 20 nanoseconds and expires at 26.">
@@ -69,14 +104,8 @@ footer{flex-wrap:wrap}
 <label for="delay">B processing time · <span id="cost">4 ns</span></label>
 <input id="delay" type="range" min="0" max="8" value="4">
 <output for="delay" id="result"></output>
-</figure></header>
-<section><small>01 / WORKSPACE</small><h2>Explore a session</h2>
-<div class="row">
-<a href="workspace.html#replay"><h3>Replay ↗</h3><p>Pause a burst of orders. Step one message at a time and inspect the bid and ask.</p></a>
-<a href="workspace.html#dashboard"><h3>Dashboard ↗</h3><p>Find missed quotes by instrument and jump to the update that created one.</p></a>
-<a href="workspace.html#interference"><h3>Interference ↗</h3><p>Remove competing instruments and see when it takes two removals to rescue a quote.</p></a>
-</div></section>
-<section id="engine"><small>02 / ARCHITECTURE</small><h2>From messages to deadlines</h2>
+</figure></section>
+<section id="engine"><small>03 / HOW IT WORKS</small><h2>From messages to deadlines</h2>
 <div class="flow" role="img" aria-label="The C++20 decoder reads ITCH messages and rebuilds the order book. Shared and per-symbol queues process the same updates. Both finish times are compared with the quote deadline.">
 <span>ITCH 5.0<br>messages</span><b>→</b><span>C++20 decoder<br>and order book</span><b>→</b>
 <div><span>Shared FIFO</span><span>Per-symbol FIFO</span></div><b>→</b><span>Compare with<br>quote deadline</span></div>
@@ -87,6 +116,16 @@ footer{flex-wrap:wrap}
 </div>
 <p>Finishing exactly at the next price change counts as late. The nanoseconds here are simulated. They do not measure the speed of your device or a live exchange.</p>
 <a href="workspace.html#placement">Explore worker placement →</a></section>
+<section class="split" id="faq"><div class="intro"><small>04 / FAQ</small><h2>Frequently asked questions</h2><p>Want to run it locally? <a href="https://github.com/sogoyalz/TickTangle#quick-start">Read the quick start ↗</a></p></div>
+<div class="questions">
+<details open><summary>What is TickTangle?</summary><p>TickTangle reconstructs the orders available to buy and sell a stock. You can replay each update and test how processing delays affect the prices a system sees. It cannot place trades.</p></details>
+<details><summary>What is an order book?</summary><p>An order book groups buy and sell orders by price. The highest bid and lowest ask form the best displayed quote. Adding, canceling or filling an order can change that quote.</p></details>
+<details><summary>How can one stock delay another?</summary><p>A worker processes one update at a time. In a first-in, first-out (FIFO) queue, earlier updates must finish before later ones can start. A burst of activity in one stock can make another wait.</p></details>
+<details><summary>When is a quote late?</summary><p>A quote is late if processing finishes at or after the next price change. If the same update would finish in time on a separate queue, the miss is recoverable. If both queues miss, it is intrinsic under the chosen model.</p></details>
+<details><summary>Is this live market data?</summary><p>The public demo uses generated sessions. The simulated times illustrate queue behavior. They do not measure exchange latency or predict trading returns.</p></details>
+<details><summary>Does C++ run in my browser?</summary><p>The browser uses JavaScript to replay synthetic sessions. The separate C++20 engine decodes Nasdaq ITCH 5.0 and supports multithreaded replay. Python reference checks help verify the results.</p></details>
+<details><summary>Do I need an account or subscription?</summary><p>No. Open the replay to use the included examples. For private market data, use an offline build and only files you are authorized to process.</p></details>
+</div></section>
 <footer><span>Built by <a href="https://github.com/sogoyalz">Sourav Goyal</a></span><a href="https://github.com/sogoyalz/TickTangle/tree/main/src">C++ source ↗</a><a href="#">Back to top ↑</a></footer>
 <script>
 const el=id=>document.getElementById(id);

@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 
 from bundle import ROOT, bundle, publish
+from showcase import landing_page
 
 HEADERS = {
     "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'",
@@ -31,7 +32,7 @@ def validate_landing(html):
 
 
 def build(destination):
-    landing = (ROOT / "showcase.html").read_text(encoding="utf-8")
+    landing = landing_page()
     validate_landing(landing)
     workspace = bundle()
     if "script-src 'sha256-" not in workspace or "connect-src 'none'" not in workspace:

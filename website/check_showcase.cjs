@@ -16,6 +16,16 @@ const url=require('node:url').pathToFileURL(require('node:path').resolve(__dirna
    assert.equal(await page.getAttribute('.source','href'),'https://github.com/sogoyalz/TickTangle');
    assert.equal(await page.getAttribute('footer span a','href'),'https://github.com/sogoyalz');
    assert(await page.isVisible('#engine .flow'));
+   assert(await page.locator('.preview img').evaluate(img=>img.naturalWidth>0));
+   await page.click('a[href="#faq"]');
+   const questions=page.locator('#faq details');
+   assert.equal(await questions.count(),7);
+   for(const question of await questions.all()){
+    const summary=question.locator('summary');
+    await summary.click();
+    await summary.click();
+    assert.equal(await question.locator('p').isVisible(),await question.evaluate(q=>q.open));
+   }
    for(const [n,label] of [[4,'Late by 2 ns'],[2,'Expired at deadline'],[0,'On time'],[8,'Late by 6 ns']]){
     await page.fill('#delay',String(n));
     assert((await page.textContent('#result')).includes(label));
