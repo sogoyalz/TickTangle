@@ -20,6 +20,7 @@ jobs:
       - name: Check tracked files and privacy rules
         run: |
           python3 -B tools/test_repo_guard.py
+          python3 -B website/test_secure_site.py
           python3 -B tools/repo_guard.py
           python3 -B desktop/product34/storage_test.py
 
