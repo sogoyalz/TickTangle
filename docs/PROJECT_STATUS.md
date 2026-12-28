@@ -1,6 +1,18 @@
-# TickTangle engineering status through Phase 24
+# TickTangle status
 
-19 December 2026 · Local engineering assessment
+## Current release · 28 December 2026
+
+**The engine and public demo are complete for their intended scope.** That scope is an ITCH 5.0 order book engine, a queue simulator, multithreaded replay and a browser demo on generated data.
+
+- The [demo](https://ticktangle.vercel.app/) is live. Its seven tabs and playback were checked in Chromium and WebKit at phone and desktop widths.
+- A fresh clone builds without warnings and passes all 36 native tests on macOS. CI builds with GCC and Clang on Linux.
+- The code is available under the [MIT License](../LICENSE).
+
+The larger market study is future work. It needs authorized data and controlled hardware, and the demo does not depend on it. The assessment below tracks that original research plan.
+
+## Research plan assessment · 19 December 2026
+
+This section covers work through Phase 24.
 
 **The offline replay application works. The original plan is 76.6% implemented by task credit, with 34 of 64 tasks strictly verified.** These figures come from the last full review of the original requirements at Phase 13. Later work is documented below without silently changing those scores. The project has no fixed percentage scale for the later product features.
 
@@ -56,7 +68,7 @@ The Phase 24 local run passed 36 main CTest cases, 16 Python tests in three addi
 ## Remaining work in priority order
 
 1. **Product reliability.** Reproduce the concurrent browser interruption, run a physical-device pass and independently test installation and recovery from a fresh checkout. Verify every supported browser before expanding compatibility claims.
-2. **Release.** Review redistribution rights, licenses, attribution and dependencies. Freeze a reproducible synthetic release and have another person follow the instructions. A source push alone does not close these tasks.
+2. **Release.** The code license was added on 28 December. Review redistribution rights, attribution and dependencies. Freeze a reproducible synthetic release and have another person follow the instructions. A source push alone does not close these tasks.
 3. **Evaluation.** Retain the original rejection records. Separate exploratory reruns from the fixed comparison. Any new decision requires a prospective rule, authorized unseen data, matched identities and complete sensitivity and harm checks. A favorable aggregate cannot repair a failed date.
 4. **Native performance.** Separate probe effects from throughput, verify the initial queue state, repeat on controlled hardware and qualify producer lag before reporting tails. Keep modeled time distinct from observed latency.
 5. **Original pilot.** Close receipt, precision and rights checks and record the outstanding gate decision. A paper is optional for using the software. Historical reporting tasks remain visible to preserve the original accounting.
