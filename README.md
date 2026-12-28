@@ -112,4 +112,8 @@ Measured on December 28, 2026 across 30 launches of `build/release/native_timing
 - [Hardware qualification](docs/native_development_gate.md) and [private control center](tools/CONTROL_CENTER.md)
 - [Frozen protocol](docs/analysis_protocol_v1.md), [design documents](docs/design/README.md) and [security policy](SECURITY.md)
 
+## License
+
+The code is available under the [MIT License](LICENSE). Market data is not included and remains subject to its provider's terms.
+
 Built by [Sourav Goyal](https://github.com/sogoyalz)
