@@ -1,31 +1,48 @@
 # TickTangle
 
-**Replay an order book and trace a missed quote back to the work that delayed it.**
+[![Synthetic checks](https://github.com/sogoyalz/TickTangle/actions/workflows/synthetic.yml/badge.svg?branch=main)](https://github.com/sogoyalz/TickTangle/actions/workflows/synthetic.yml)
 
-TickTangle reconstructs displayed orders from Nasdaq ITCH 5.0 messages. Its simulator compares two ways to process the same updates. Several instruments can share one worker, or each instrument can have its own queue. Step through both timelines to see whether another instrument delayed a quote until its price was already out of date.
+**A C++20 order book engine for Nasdaq ITCH 5.0 that traces a late quote back to the work that delayed it.**
 
-[**Launch live synthetic demo**](https://ticktangle.vercel.app/) · [Browser guide](website/README.md) · [Desktop options](desktop/README.md) · [Build guide](tools/WORKSPACE.md) · [Security](SECURITY.md)
+When several stocks share one worker, a burst in one can delay another until its price is already out of date. TickTangle rebuilds the order book, replays the same updates through shared and separate queues, and shows which delays came from sharing.
+
+### [▶ Try the live demo](https://ticktangle.vercel.app/)
+
+It runs in the browser on generated data, with nothing to install.
 
 [![Synthetic opening session showing the price chart, order book and event stream](docs/images/synthetic-replay.png)](https://ticktangle.vercel.app/workspace.html#replay)
 
-Built by [Sourav Goyal](https://github.com/sogoyalz) · [Explore the C++20 engine](src/) · [View automated checks](https://github.com/sogoyalz/TickTangle/actions/workflows/synthetic.yml)
+## Highlights
 
-## Quick start
+- **Order book engine.** Decodes ITCH 5.0 messages and rebuilds displayed orders and price levels in C++20.
+- **28–41 ns per book update.** Median on an Apple M5 with small synthetic books. [How this was measured](#performance).
+- **Multithreaded replay.** Moves updates from a producer to its workers through bounded single-producer, single-consumer ring buffers.
+- **Cause of delay.** Separates misses caused by sharing a worker from those that would happen anyway.
+- **Independent checks.** Python reference code recomputes books and quote outcomes and compares them with the C++ results.
+- **Tested in CI.** GCC and Clang builds treat warnings as errors. The Clang build adds fuzzing with sanitizers.
 
-For a guided tour, run `python3 -B website/showcase.py` from the repository root and open `build/showcase/index.html`. Drag the queue slider to change the competing job’s duration, then launch the full replay. Keep both generated HTML files together. The builder uses synthetic inputs only.
+## How it works
 
-Open `website/index.html` from a local checkout in a modern browser. The three synthetic sessions run offline without a server, compiler or market data subscription.
+```mermaid
+flowchart TD
+    A[ITCH 5.0 messages] --> B[C++20 decoder]
+    B --> C[Displayed orders and price levels]
+    C --> D[Shared worker FIFO]
+    C --> E[Per-symbol FIFO]
+    D --> F[Compare finishes with quote deadlines]
+    E --> F
+    F --> G[Python checks and paired analysis]
+```
 
-1. Start with **Queue burst** in **Replay**. Step through updates and watch the best bid and ask change.
-2. Open **Dashboard**, select **Recoverable misses** and choose a chart interval to jump to a delayed quote.
-3. In **Interference → FIFO editor**, compare F3 and F15. Try removing one competing instrument at a time, then both. In one example, removing either rival alone leaves the quote late.
+The browser demo runs a JavaScript version of the queue model. The native engine is separate and also supports [multithreaded replay](src/replay/) for measuring timing on a particular machine.
 
-To package the browser demo, run either command from the repository root.
-
-| Command | Output |
+| Component | Purpose |
 | --- | --- |
-| `python3 -B website/bundle.py` | Single offline page at `build/TickTangle.html` |
-| `python3 -B tools/portable_demo.py` | Extractable `build/TickTangle-synthetic.zip`. The builder refuses to overwrite an existing archive. |
+| [C++ engine](src/) | Decode messages, rebuild books, simulate queues and measure native replay |
+| [Python analysis](python/) | Check reference books, compare worker assignments and score quote outcomes |
+| [Browser workspace](website/) | Explore replays, queue delays and worker placement |
+| [Desktop source](desktop/) | Build the synthetic Mac app or run the historical viewer with authorized data |
+| [Tests](tests/) | Exercise the decoder, book, simulation and integration using generated inputs |
 
 ## Why four nanoseconds matter
 
@@ -46,50 +63,19 @@ B adds **4 ns of waiting**. A meets its deadline in isolation, so this miss is *
 
 Each queue processes updates in arrival order. The simulator calculates `finish = max(arrival, previous finish) + service cost`.
 
-## Desktop options
+## Quick start
 
-| Edition | What you can do | Availability |
-| --- | --- | --- |
-| [Browser replay](https://ticktangle.vercel.app/workspace.html#replay) | Explore three generated sessions and trace queue delays | Live now, no installation |
-| [Mac app](desktop/macos/README.md) | Run the synthetic replay offline in a dedicated window | Build locally on macOS 13 or newer. No notarized download yet |
-| [Historical viewer](desktop/README.md) | Compare recorded sessions and save views | Requires authorized local data and a prepared installation |
+**In the browser:** open the [live demo](https://ticktangle.vercel.app/), or open `website/index.html` from a checkout to run it offline.
 
-### Historical desktop replay
+1. In **Replay**, choose **Queue burst** and step through updates to watch the best bid and ask change.
+2. In **Dashboard**, select **Recoverable misses** and choose a chart interval to jump to a delayed quote.
+3. In **Interference → FIFO editor**, compare F3 and F15. In one example, removing either rival alone still leaves the quote late.
 
-The [desktop viewer](desktop/product34/README.md) supports synchronized session comparisons, saved views and local performance monitoring. The [installation guide](desktop/README.md) covers building the native reader and installing version 1.0.5 on a prepared machine.
-
-A fresh checkout includes the synthetic sessions. Historical replay also requires authorized local indexes, generated pages, matching release metadata and machine-specific settings. Keep these files and historical exports outside Git.
-
-## How the engine works
-
-```mermaid
-flowchart TD
-    A[ITCH 5.0 messages] --> B[C++20 decoder]
-    B --> C[Displayed orders and price levels]
-    C --> D[Shared worker FIFO]
-    C --> E[Per-symbol FIFO]
-    D --> F[Compare finishes with quote deadlines]
-    E --> F
-    F --> G[Python checks and paired analysis]
-```
-
-The browser runs a JavaScript simulation on generated sessions. The native engine also supports [multithreaded replay](src/replay/) for measuring host-dependent timing. The two paths answer different questions. The simulation isolates queue effects, while the native benchmarks measure execution on a particular machine.
-
-## What is included
-
-| Component | Purpose |
-| --- | --- |
-| [C++ engine](src/) | Decode ITCH 5.0, reconstruct displayed orders, simulate queues and measure native replay |
-| [Python analysis](python/) | Check reference books, compare assignments and score paired quote outcomes |
-| [Browser workspace](website/) | Explore synthetic replays, queue delays, rival removal and placement |
-| [Desktop source](desktop/) | Build the synthetic Mac app or run the historical viewer with authorized inputs |
-| [Tests](tests/) | Exercise decoder, book, simulation and integration behavior using generated inputs |
+**On a Mac:** build the [offline app](desktop/macos/README.md) on macOS 13 or newer. There is no notarized download yet.
 
 ## Build and test
 
-Use a Git checkout for development. For a full synthetic source archive run `git archive --format=tar HEAD -o ../ticktangle.tar` from a committed checkout, then extract into a fresh directory. Check that ARCHIVE_REVISION contains the expected 40-character commit ID. This label is for reproducibility, not authentication. Plain folder copies without Git metadata or an expanded revision cannot reproduce the study. The separately verified source pack uses its own manifest. Keep historical studies in a trusted checkout.
-
-Use a C++20 compiler, CMake 3.21 or newer, zlib, threads, and Python 3 with NumPy, h5py, SQLite window functions and Warsaw time zone data. Select the Python environment containing those dependencies.
+You need a Git checkout, a C++20 compiler, CMake 3.21 or newer, zlib, and Python 3 with NumPy and h5py.
 
 ```sh
 PYTHON=$(command -v python3)
@@ -101,16 +87,29 @@ ctest --test-dir build/release --output-on-failure
 "$PYTHON" -B tools/repo_guard.py
 ```
 
-### Native experiment checks
+See the [development notes](docs/DEVELOPMENT.md) for source archives, coverage and native experiment checks, and the [browser guide](website/README.md) for packaging the demo.
 
-Run `"$PYTHON" -B tools/qualify_native.py build/release build/native-attempt-01` with a fresh destination. It retains raw launches, hashes and diagnostics even if the synthetic checks fail. A successful exporter exit alone cannot qualify a comparison. A failed gate withholds the comparison. Never pool passing subsets or overwrite failed attempts. Hardware qualification and market cost validation require separate evidence.
+## Performance
 
-For two independent instrumented builds run `tools/coverage_review.py BUILD RAW NEW_REPORT` with Python and matching LLVM tools for each, followed by `tools/coverage_repeat.py REPORT1 REPORT2`. Inspect the warnings in both reports. Matching counter geometry does not imply matching hits.
+| Order books | Message mix | Median per update | Range of run medians |
+| ---: | --- | ---: | ---: |
+| 1 | Original | 28.3 ns | 26.8–31.1 ns |
+| 1 | Alternate | 38.9 ns | 36.6–54.1 ns |
+| 64 | Original | 30.2 ns | 28.4–32.7 ns |
+| 64 | Alternate | 40.7 ns | 38.6–43.5 ns |
 
-## Limits and further reading
+Measured on December 28, 2026 across 30 launches of `build/release/native_timing` on an Apple M5 laptop running other work. Each launch reports the median of nine samples. An update includes finding the book, changing it, and reading the best bid and ask. Decoding, file reads and queueing are excluded. Books start with two orders, so larger books may be slower. See the [benchmark notes](benchmarks/README.md).
 
-The simulated service cost is an assumption. Native timing depends on the host. The examples demonstrate queue mechanics and do not establish production latency, trading profitability or a consistent placement advantage. The amended December 17 replay remains separate from the original failed comparison.
+## Limits
+
+- The queue simulation uses an assumed processing cost. It does not measure production latency or trading profitability.
+- The repository and demo contain generated data only. Historical replay needs market data you are authorized to use.
+- The studies here do not establish that one way of assigning stocks to workers is consistently better.
+
+## Further reading
 
 - [Replay format](docs/replay_receipt.md), [placement methods](docs/placement_baselines.md) and [synthetic study guide](docs/synthetic_rehearsal.md)
 - [Hardware qualification](docs/native_development_gate.md) and [private control center](tools/CONTROL_CENTER.md)
-- [Frozen protocol](docs/analysis_protocol_v1.md) and [historical design documents](docs/design/README.md)
+- [Frozen protocol](docs/analysis_protocol_v1.md), [design documents](docs/design/README.md) and [security policy](SECURITY.md)
+
+Built by [Sourav Goyal](https://github.com/sogoyalz)

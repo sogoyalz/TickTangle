@@ -36,6 +36,10 @@ const url=require('node:url').pathToFileURL(require('node:path').resolve(__dirna
    await page.goto(url);
    await page.locator('a[href="workspace.html#'+id+'"]').first().click();
    await page.waitForSelector('#'+id);
+   // The hash must select a panel without scrolling the title and controls away.
+   await page.waitForLoadState('load');
+   await page.waitForTimeout(400);
+   assert.equal(await page.evaluate(()=>scrollY),0,id+' opened below the page header');
    if(id==='replay'){
     await page.click('#session');
     await page.click('[data-id="burst"]');
