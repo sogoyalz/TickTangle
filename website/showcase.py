@@ -3,12 +3,22 @@ from pathlib import Path
 import os
 import base64
 import hashlib
+import re
 from bundle import ROOT, bundle, publish
+
+# These tabs open locally generated exports, which visitors to the site do not have.
+LOCAL_TABS = ("native", "study", "hardware", "portfolio")
+
 
 def workspace_page():
     # The standalone bundle has no landing page. Only change the paired site.
-    return bundle().replace('class="brand" href="#replay"',
+    html = bundle().replace('class="brand" href="#replay"',
                             'class="brand" href="index.html" aria-label="TickTangle home"')
+    for tab in LOCAL_TABS:
+        html, count = re.subn(rf'<a href="#{tab}" data-tab="{tab}">.*?</a>\n', "", html)
+        if count != 1:
+            raise ValueError(f"Expected one {tab} tab")
+    return html
 
 
 def landing_page():

@@ -41,6 +41,8 @@ const url=require('node:url').pathToFileURL(require('node:path').resolve(__dirna
    await page.waitForTimeout(400);
    assert.equal(await page.evaluate(()=>scrollY),0,id+' opened below the page header');
    if(id==='replay'){
+    assert.deepEqual(await page.locator('nav a[data-tab]').evaluateAll(links=>links.map(a=>a.dataset.tab)),
+     ['dashboard','replay','feed','simulation','interference','placement','warsaw']);
     await page.click('#session');
     await page.click('[data-id="burst"]');
     await page.click('#play');
