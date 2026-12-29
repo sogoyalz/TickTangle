@@ -46,6 +46,19 @@ const root=resolve(__dirname,'..');
       await click('[data-view="bids"]');
       assert.equal(await $('.ask').count(),0);
       await click('[data-view="both"]');
+      assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.level[data-price],#navigateReplay')]
+        .every(row=>row.getBoundingClientRect().height>=24)),'small target');
+      // Text on the main button needs 4.5:1 contrast.
+      assert.ok(await $('#play').evaluate(button=>{
+        const light=getComputedStyle(button).backgroundColor.match(/\d+/g).slice(0,3).map(n=>n/255)
+          .map(n=>n<=0.04045?n/12.92:((n+0.055)/1.055)**2.4);
+        return 1.05/(light[0]*0.2126+light[1]*0.7152+light[2]*0.0722+0.05)>=4.5;
+      }),'button contrast');
+      await $('.bid').first().focus();
+      await page.keyboard.press('Space');
+      assert.match(await text('#modalTitle'),/Bid/);
+      assert.equal(await $('#play').getAttribute('aria-label'),'Play');
+      await page.keyboard.press('Escape');
       await $('.bid').first().click();
       await $('.orders button').first().click();
       assert.equal(await text('#title'),'Feed inspector');
@@ -173,6 +186,8 @@ const root=resolve(__dirname,'..');
           if(width===390 && ['placement','interference'].includes(tab)) await snap(tab+'-phone');
           const excess=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
           assert.equal(excess,0,tab+' width '+width);
+          assert.equal(await page.evaluate(()=>[...document.querySelectorAll('.scroll')].filter(box=>
+            box.scrollWidth>box.clientWidth+1&&box.tabIndex<0&&!box.querySelector('button,a,input,select,[tabindex]')).length),0,tab+' table keyboard access');
         }
       }
       assert.deepEqual(errors,[]);

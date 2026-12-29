@@ -4,7 +4,7 @@ globalThis.TTRivalView=({$,esc,num,go,table,download})=>{
   let trace=null,input,model,mask=0,revision=0,original='F3';
   const status=message=>$('rvStatus').textContent=message;
   const cells=values=>'<tr>'+values.map(value=>'<td>'+esc(value)+'</td>').join('')+'</tr>';
-  const grid=(headers,rows)=>'<div class="scroll ev-table">'+table(headers,rows)+'</div>';
+  const grid=(headers,rows)=>'<div class="scroll ev-table" role="group" aria-label="Table" tabindex="0">'+table(headers,rows)+'</div>';
   const ids=()=>model.report.rivals;
   const label=bits=>ids().filter((_,i)=>bits&(1<<i)).join(' + ')||'None';
   const fmt=x=>num(x)+' '+input.unit;

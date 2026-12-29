@@ -32,6 +32,14 @@ const url=require('node:url').pathToFileURL(require('node:path').resolve(__dirna
     assert((await page.textContent('#result')).includes(label));
    }
   }
+  // Unfilled panels change size when scripts run, so they stay hidden until then.
+  const plain=await browser.newContext({javaScriptEnabled:false});
+  const early=await plain.newPage();
+  await early.goto(url.replace('index.html','workspace.html'));
+  assert.equal(await early.isVisible('#transport'),false,'empty panels are visible before the first render');
+  const message=await early.locator('noscript p').boundingBox();
+  assert(message&&message.y<200,'missing message for visitors without JavaScript');
+  await plain.close();
   for(const id of ['replay','dashboard','interference','placement']){
    await page.goto(url);
    await page.locator('a[href="workspace.html#'+id+'"]').first().click();

@@ -98,7 +98,7 @@ globalThis.TTWorkspace=({rivalView,$,esc,num,time,go,inspect,jump,sample,downloa
       '</div><p id="effect"></p><small>Individual gains can overlap. Test combinations together.</small></div></div>'+
       '<div class="actions"><button id="allRemovals">Compare all removals</button><button id="viewBook">Show in replay</button><button id="saveTrace">Export evidence</button></div></section>'+
       '<section class="panel"><div class="panelHead"><h2>Work ahead · '+num(rows.length)+' jobs</h2><small>Busy since '+time(start,9)+' · '+num(q.start-e.t)+' ns remaining at arrival</small></div>'+
-      '<div class="scroll prior">'+table(['Seq.','Symbol','At arrival','_Start (ns)','_Finish (ns)','_Remaining (ns)'],ledger,'The worker was idle on arrival.')+
+      '<div class="scroll prior" role="group" aria-label="Table" tabindex="0">'+table(['Seq.','Symbol','At arrival','_Start (ns)','_Finish (ns)','_Remaining (ns)'],ledger,'The worker was idle on arrival.')+
       '</div><p class="note">Start and finish are relative to the target arrival. Completed jobs can pass delay through later work. Select a row to inspect its message.</p></section>';
     function showRemoval(){
       const result=period.remove(selected);
@@ -256,12 +256,12 @@ globalThis.TTWorkspace=({rivalView,$,esc,num,time,go,inspect,jump,sample,downloa
       '<div class="row filters"><label>Compare with <select id="reference"><option value="hash">Stable hash</option><option value="cpu">CPU</option></select></label><button id="savePlacement">Export comparison</button></div></div><div class="scroll" id="methods">'+table(['Assignment','Recoverable misses','_Count','_Per 10k','_Rescues','_Harms','_Net'],rows)+'</div>'+
       '<p class="note">Rescues and harms compare the same quotes against '+TTLab.methods[reference]+'. Select a strategy to see worker assignments. With fixed cost, CPU and volume agree.</p></section>'+
       '<section class="panel"><div class="panelHead"><h2>'+TTLab.methods[selected]+' · Worker assignments</h2><div class="row filters"><button id="changes" '+(arm.changed.length?'':'disabled')+'>Changed quotes ('+num(arm.changed.length)+')</button><button class="primary" id="profileMap">Inspect delays →</button></div></div>'+
-      '<div class="scroll prior">'+table(['Symbol','_Training jobs','_Work (ns)','_Peak (ns)','_Replay worker'],trainingRows)+'</div>'+
+      '<div class="scroll prior" role="group" aria-label="Table" tabindex="0">'+table(['Symbol','_Training jobs','_Work (ns)','_Peak (ns)','_Replay worker'],trainingRows)+'</div>'+
       '<p class="note">Individual peak headroom · '+config.headroom.map((n,i)=>'W'+i+' '+signed(n)+' ns').join(' · ')+'. Unseen symbols use stable hash.</p><p class="note pin">Training lock · '+lock.pin+'</p></section>'+
       '<section class="panel"><div class="panelHead"><h2>Co-burst sensitivity</h2><small>Development only</small></div><p class="note">'+
       (control.discriminated?'Excess work distinguished at least one training decision.':'No training decision separated workers by excess work. Ties use assigned work, symbol count and worker ID.')+
       ' Training excess at this setting · CPU '+num(BigInt(config.cpuObjective))+' ns² · Co-burst '+num(BigInt(control.objective))+' ns². The objective measures squared excess per bucket. Only replay determines misses.</p>'+
-      '<div class="scroll">'+table(['Bucket','Offset','Training','_Distinct costs','_Objective (ns²)','_Recoverable'],sensitivity)+'</div>'+
+      '<div class="scroll" role="group" aria-label="Table" tabindex="0">'+table(['Bucket','Offset','Training','_Distinct costs','_Objective (ns²)','_Recoverable'],sensitivity)+'</div>'+
       '<p class="note">One independent circular shift per symbol and five-minute training block. This is a diagnostic control. All settings are shown without selecting on replay outcomes.</p></section>';
     $('reference').value=reference;
     $('reference').onchange=()=>placement(selected,$('reference').value);
@@ -281,7 +281,7 @@ globalThis.TTWorkspace=({rivalView,$,esc,num,time,go,inspect,jump,sample,downloa
       const box=$('changesTable');
       if(box){box.remove();return}
       const items=arm.changed.map(r=>'<tr tabindex="0" data-impact="'+r.effect+'" data-change="'+r.ordinal+'" ><td>'+num(r.ordinal)+'</td><td>'+esc(r.symbol)+'</td><td class="'+(r.effect==='rescues'?'up':'down')+'">'+(r.effect==='rescues'?'Rescue':'Harm')+'</td><td class="num">'+signed(r.delta)+'</td></tr>');
-      $('changes').closest('.panelHead').insertAdjacentHTML('afterend','<div id="changesTable" class="scroll prior"><label>Show <select id="effectFilter"><option value="">All changes</option><option value="harms">Harms only</option><option value="rescues">Rescues only</option></select></label>'+table(['Seq.','Symbol','Change','_Time saved (ns)'],items)+'</div>');
+      $('changes').closest('.panelHead').insertAdjacentHTML('afterend','<div id="changesTable" class="scroll prior" role="group" aria-label="Table" tabindex="0"><label>Show <select id="effectFilter"><option value="">All changes</option><option value="harms">Harms only</option><option value="rescues">Rescues only</option></select></label>'+table(['Seq.','Symbol','Change','_Time saved (ns)'],items)+'</div>');
       $('effectFilter').onchange=event=>{
         for(const row of document.querySelectorAll('[data-impact]'))
           row.hidden=!!event.target.value&&row.dataset.impact!==event.target.value;

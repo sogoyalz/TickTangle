@@ -8,7 +8,7 @@ globalThis.TTCalendarView=({$,esc,num,go,table,readFile,download,profile})=>{
   const signed=n=>(n>0?'+':'')+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
   const tone=n=>n>0?'up':n<0?'down':'';
   const effect=n=>'<td class="num '+tone(n)+'">'+signed(n)+'</td>';
-  const grid=(headers,rows)=>'<div class="scroll ev-table">'+table(headers,rows)+'</div>';
+  const grid=(headers,rows)=>'<div class="scroll ev-table" role="group" aria-label="Table" tabindex="0">'+table(headers,rows)+'</div>';
   const card=(title,body,caption='')=>'<section class="panel"><div class="panelHead"><h2>'+title+'</h2><small>'+caption+'</small></div>'+body+'</section>';
   const note=message=>'<p class="note">'+message+'</p>';
   const metric=(key,value,caption,cls='')=>'<div><small>'+key+'</small><strong class="'+cls+'">'+value+'</strong><small>'+caption+'</small></div>';

@@ -1,5 +1,5 @@
 'use strict';
-const {chromium}=require('playwright');
+const engine=require('./browser_engine.cjs');
 const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
 const {resolve}=require('node:path');
@@ -8,7 +8,7 @@ const {gzipSync}=require('node:zlib');
 global.window=global;
 require('./samples.js');
 (async()=>{
-  const browser=await chromium.launch({headless:true});
+  const browser=await engine.launch({headless:true});
   try{
     const errors=[];
     const page=await browser.newPage({viewport:{width:1366,height:930}});

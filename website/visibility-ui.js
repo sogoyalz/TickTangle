@@ -13,7 +13,7 @@ globalThis.TTVisibilityView=({$,esc,num,money,time,go,table,pager,pageSize,outco
     discarded:['Interrupted',g=>g.discarded]
   };
   const td=v=>'<td>'+esc(v)+'</td>',n=v=>'<td class="num">'+num(v)+'</td>';
-  const grid=(headers,rows)=>'<div class="scroll ev-table">'+table(headers,rows,'No groups match this filter.')+'</div>';
+  const grid=(headers,rows)=>'<div class="scroll ev-table" role="group" aria-label="Table" tabindex="0">'+table(headers,rows,'No groups match this filter.')+'</div>';
   const note=v=>'<p class="note">'+v+'</p>';
   const status=v=>$('visStatus').textContent=v;
   const stamp=v=>num(v)+' ns';

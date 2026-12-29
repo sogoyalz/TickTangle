@@ -1,7 +1,7 @@
 // Exercise the bundled timeline without a web server or network.
 'use strict';
 const assert = require('node:assert/strict');
-const {chromium} = require('playwright');
+const engine=require('./browser_engine.cjs');
 const {readFileSync} = require('node:fs');
 const {dirname, join, resolve} = require('node:path');
 const {pathToFileURL} = require('node:url');
@@ -100,7 +100,7 @@ async function check(page, full, portable) {
 }
 
 (async()=>{
-  const browser=await chromium.launch({headless:true});
+  const browser=await engine.launch({headless:true});
   try {
     const page=await browser.newPage();
     page.setDefaultTimeout(7000);

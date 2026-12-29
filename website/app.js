@@ -396,7 +396,12 @@ $('ladder').onclick=event=>{
     hide();go('feed');
   };
 };
-$('ladder').onkeydown=e=>{if(e.key==='Enter') e.target.click()};
+$('ladder').onkeydown=e=>{
+  if(e.key!=='Enter'&&e.key!==' ') return;
+  // Space otherwise starts playback.
+  e.preventDefault();e.stopPropagation();
+  e.target.click();
+};
 function render(){
   if(!['feed','replay'].includes(route)) return;
   setText('now',time(now,3));
@@ -834,4 +839,5 @@ const requestedSample=new URLSearchParams(location.search).get('sample');
 const initialSample=['open','burst','calm'].includes(requestedSample)
   ? TICK_SAMPLES.find(row=>row.id===requestedSample) : null;
 sample(initialSample || TICK_SAMPLES[0]);
+document.querySelector('main').classList.add('ready');
 })();

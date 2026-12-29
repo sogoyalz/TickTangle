@@ -1,7 +1,7 @@
 // Playwright check for the private hardware and portfolio views.
 'use strict';
 const assert=require('node:assert/strict');
-const {chromium}=require('playwright');
+const engine=require('./browser_engine.cjs');
 const {resolve,join,dirname}=require('node:path');
 const {existsSync,readFileSync}=require('node:fs');
 const {pathToFileURL}=require('node:url');
@@ -163,7 +163,7 @@ async function checkCapacity(page,hardware){
 }
 
 async function main(){
-  const browser=await chromium.launch({headless:true});
+  const browser=await engine.launch({headless:true});
   try {
     const page=await browser.newPage({viewport:{width:1400,height:940}});
     const errors=[];

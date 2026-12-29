@@ -1,11 +1,11 @@
 'use strict';
-const {chromium}=require('playwright');
+const engine=require('./browser_engine.cjs');
 const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
 const {resolve}=require('node:path');
 const {pathToFileURL}=require('node:url');
 (async()=>{
-  const browser=await chromium.launch({headless:true});
+  const browser=await engine.launch({headless:true});
   try{
     const page=await browser.newPage({viewport:{width:1366,height:950}});
     const errors=[];
@@ -41,7 +41,8 @@ const {pathToFileURL}=require('node:url');
       for(const width of [320,390,550,768,1024,1366]){
         await page.setViewportSize({width,height:950});
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth),0,'width '+width);
-        assert.equal(await page.evaluate(()=>[...document.querySelectorAll('#visBody .scroll')].filter(x=>x.clientWidth>0&&x.scrollWidth>x.clientWidth).length),0,'table width '+width);
+        // WebKit rounds fractional widths apart by one pixel.
+        assert.equal(await page.evaluate(()=>[...document.querySelectorAll('#visBody .scroll')].filter(x=>x.clientWidth>0&&x.scrollWidth>x.clientWidth+1).length),0,'table width '+width);
         if(process.env.SNAPSHOTS&&[390,1366].includes(width)){
           await $('#visBody').evaluate(el=>el.scrollIntoView());
           await page.screenshot({path:process.env.SNAPSHOTS+'/visibility-'+width+'.png'});

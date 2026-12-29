@@ -21,7 +21,7 @@ globalThis.TTEvidence = ({$,esc,num,table,download}) => {
   const row = cells => '<tr>'+cells.join('')+'</tr>';
   const card = (title,body,detail='') => '<section class="panel"><div class="panelHead"><h2>'+title+'</h2>'+
     (detail?'<small>'+detail+'</small>':'')+'</div>'+body+'</section>';
-  const grid = (headers,rows,noRows) => '<div class="scroll ev-table">'+table(headers,rows,noRows)+'</div>';
+  const grid = (headers,rows,noRows) => '<div class="scroll ev-table" role="group" aria-label="Table" tabindex="0">'+table(headers,rows,noRows)+'</div>';
   const metric = (key,value,detail='') => '<div><small>'+key+'</small><strong>'+value+'</strong><small>'+detail+'</small></div>';
   const metrics = cells => '<div class="labMetrics">'+cells.join('')+'</div>';
   const note = value => '<p class="note">'+value+'</p>';

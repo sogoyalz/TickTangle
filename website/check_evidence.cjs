@@ -1,7 +1,7 @@
 // Run against the evidence bundle built from synthetic inputs by the local runner.
 'use strict';
 const assert = require('node:assert/strict');
-const {chromium} = require('playwright');
+const engine=require('./browser_engine.cjs');
 const {existsSync,readFileSync} = require('node:fs');
 const {resolve,join} = require('node:path');
 const {pathToFileURL} = require('node:url');
@@ -11,7 +11,7 @@ const bundle = resolve(process.argv[3] || join(root,'build/TickTangle.html'));
 const source = kind => JSON.parse(readFileSync(join(output,kind+'.json'),'utf-8'));
 
 async function test() {
-  const browser = await chromium.launch({headless:true});
+  const browser = await engine.launch({headless:true});
   try {
     const page = await browser.newPage({viewport:{width:1400,height:960}});
     const errors = [];
