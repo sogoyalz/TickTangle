@@ -15,7 +15,7 @@ import bundle
 
 VERSION = '1.0.5'
 # Review the generated synthetic page before accepting a different digest.
-PAGE = '8dfc3d48bd9dac12798b04d990b5350cfadf012e43baf75dc42a8935e9852b3b'
+PAGE = 'a3b541c6ea919ac70979581b83b0a7f97298e4277d7432747d9ccebbd6bd1d82'
 FILES = {'Info.plist', 'MacOS/TickTangle', 'Resources/Replay.html',
          'Resources/AppIcon.icns', '_CodeSignature/CodeResources'}
 

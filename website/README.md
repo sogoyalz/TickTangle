@@ -164,7 +164,7 @@ The sensitivity grid shows 10, 100 and 1,000 µs bins with zero and half-width o
 
 | Phase | Viewer functionality | Limits |
 |---|---|---|
-| P1 | Length-prefixed ITCH 5.0 frame reader, 22 layouts, session registry, control and displayed-update checks, search and wire bytes | One complete session with start/end of messages and regular market open/close. Some administrative records show header information only. |
+| P1 | Length-prefixed ITCH 5.0 frame reader, 23 layouts, session registry, control and displayed-update checks, search and wire bytes | One complete session with start/end of messages and regular market open/close. Some administrative records show header information only. |
 | P2 | Displayed order identities and quantities, aggregate depth, reversible stepping, price-pair versions, ties, halts, cross boundaries and censoring | No matching or simulated fills. Price chart groups E, printable C and P reports by exchange time. It omits empty buckets and does not revise volumes for later trade breaks. |
 | P3 | Full-session FIFO clocks, fixed service, locate modulo workers, isolated-symbol comparison, offline deadline scoring and per-quote queue details | One constant modeled cost from 1 to 1,000,000 ns per update. Filters never remove workload from the run. Equality with the deadline is late. |
 | P4 | Matched shared and isolated timing, deadline bands, work ahead, joint rival removal and per-quote evidence | Censored versions have no observable deadline. Removal gains may overlap. |
