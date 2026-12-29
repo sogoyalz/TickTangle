@@ -21,6 +21,7 @@ include/ticktangle/gzip_archive.hpp
 include/ticktangle/itch_header.hpp
 include/ticktangle/itch_message.hpp
 include/ticktangle/lifetime_scores.hpp
+include/ticktangle/measurement_clock.hpp
 include/ticktangle/native_replay_window.hpp
 include/ticktangle/order_book.hpp
 include/ticktangle/order_delta.hpp

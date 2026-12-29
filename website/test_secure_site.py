@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -29,6 +30,11 @@ class DeploymentTest(unittest.TestCase):
         for tag in ("style", "script"):
             with self.assertRaises(ValueError):
                 validate_landing(html.replace(f"</{tag}>", f"changed</{tag}>"))
+
+    def test_mac_app_accepts_current_page(self):
+        sys.path.insert(0, str(ROOT.parent / "desktop/macos"))
+        import build as mac
+        mac.check_page(mac.bundle.bundle({}).encode())
 
 
 if __name__ == "__main__":

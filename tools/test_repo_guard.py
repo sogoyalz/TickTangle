@@ -1,3 +1,6 @@
+import os
+from pathlib import Path
+import re
 import unittest
 from repo_guard import inspect
 
@@ -11,7 +14,6 @@ class RepositoryGuardTest(unittest.TestCase):
                 self.assertIsNotNone(inspect(name, b'sample'))
 
     def test_reviewed_image(self):
-        from pathlib import Path
         name = 'docs/images/synthetic-replay.png'
         image = (Path(__file__).resolve().parents[1] / name).read_bytes()
         self.assertIsNone(inspect(name, image))
@@ -46,6 +48,15 @@ class RepositoryGuardTest(unittest.TestCase):
         for data in (b'x\x00y', b'x' * 2097153, b'/Users/' + b'person/replay'):
             self.assertIsNotNone(inspect('note.md', data))
         self.assertIsNone(inspect('website/index.html', b'<main>Replay</main>'))
+
+    def test_source_pack_includes_every_header(self):
+        root = Path(__file__).resolve().parents[1]
+        listed = set((root/"tools/synthetic-files.txt").read_text().splitlines())
+        for name in sorted(listed):
+            if name.endswith((".cpp", ".hpp")):
+                for header in re.findall(r'#include "([^"]+)"', (root/name).read_text()):
+                    beside = os.path.normpath(Path(name).parent/header)
+                    self.assertTrue({beside, "include/"+header} & listed, f"{name} needs {header}")
 
 
 if __name__ == '__main__':

@@ -38,9 +38,10 @@ def verify(app):
         raise ValueError('Unexpected app inventory')
     check_page((base / 'Resources/Replay.html').read_bytes())
     exe = base / 'MacOS/TickTangle'
-    run('lipo', exe, '-verify_arch', 'arm64', 'x86_64')
     run('codesign', '--verify', '--strict', app)
     for arch in ('arm64', 'x86_64'):
+        # Recent lipo versions reject more than one architecture here.
+        run('lipo', exe, '-verify_arch', arch)
         libs = subprocess.check_output(['otool', '-arch', arch, '-L', exe], text=True)
         for line in libs.splitlines()[1:]:
             if not line.strip().startswith(('/usr/lib/', '/System/Library/')):
