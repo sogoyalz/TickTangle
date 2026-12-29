@@ -49,7 +49,7 @@ const root=resolve(__dirname,'..');
       assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.level[data-price],#navigateReplay')]
         .every(row=>row.getBoundingClientRect().height>=24)),'small target');
       // Text on the main button needs 4.5:1 contrast.
-      assert.ok(await $('#play').evaluate(button=>{
+      assert.ok(await $('#run').evaluate(button=>{
         const light=getComputedStyle(button).backgroundColor.match(/\d+/g).slice(0,3).map(n=>n/255)
           .map(n=>n<=0.04045?n/12.92:((n+0.055)/1.055)**2.4);
         return 1.05/(light[0]*0.2126+light[1]*0.7152+light[2]*0.0722+0.05)>=4.5;
