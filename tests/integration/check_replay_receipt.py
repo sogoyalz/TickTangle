@@ -167,6 +167,20 @@ def main():
                 "dedicated workers should recover the quote")
         require(b"totals\t13\t2\t6\t1\t0\t1\t0\t0" in dedicated.splitlines(),
                 "dedicated workers should have zero isolation-recoverable misses")
+        # Without the rival the target finishes exactly at its deadline, which is still late.
+        copy.write_bytes(gzip.compress(fixture(with_competitor=True, deadline=6), mtime=0))
+        tied = run(executable, copy, workers=1).stdout.splitlines()
+        require(b"remove\t10\t2\t6\t1\t0" in tied, "finishing at the deadline is not a rescue")
+        # A rival that completes at the next arrival belongs to an earlier busy period.
+        rival = struct.pack(">QcI8sI", 1, b"B", 10, b"MSFT    ", 200)
+        early = fixture(with_competitor=True, deadline=6).replace(
+            frame(b"A", 2, 2, rival), frame(b"A", 2, 1, rival))
+        copy.write_bytes(gzip.compress(early, mtime=0))
+        drained = run(executable, copy, workers=1).stdout.splitlines()
+        require(b"job\t6\t2\tA\t0\t1\t1\t2\t1\t2" in drained and
+                b"busy\t10\t0\t2\t3\t5\t6\t6" in drained and
+                not any(row.startswith((b"ahead\t10\t6\t", b"remove\t")) for row in drained),
+                "a drained worker carried an earlier rival into the busy period")
         check_spilled_history(executable, copy)
 
         wire = fixture()
