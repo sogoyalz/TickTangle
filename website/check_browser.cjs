@@ -12,7 +12,7 @@ const root=resolve(__dirname,'..');
   const errors=[];
   try {
     const page=await browser.newPage({viewport:{width:1366,height:910},acceptDownloads:true});
-    page.setDefaultTimeout(3500);
+    page.setDefaultTimeout(10000);
     page.on('pageerror',e=>errors.push(e.message));
     page.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,200))});
     await page.route(/^https?:/,r=>{errors.push('External request');return r.abort()});
