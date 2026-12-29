@@ -110,7 +110,7 @@ Measured on December 28, 2026 across 30 launches of `build/release/native_timing
 
 - [Replay format](docs/replay_receipt.md), [placement methods](docs/placement_baselines.md) and [synthetic study guide](docs/synthetic_rehearsal.md)
 - [Hardware qualification](docs/native_development_gate.md) and [private control center](tools/CONTROL_CENTER.md)
-- [Frozen protocol](docs/analysis_protocol_v1.md), kept byte for byte, so its older links to the [design documents](docs/design/README.md) no longer resolve
+- [Frozen protocol](docs/analysis_protocol_v1.md), kept byte for byte, so its links to older planning documents no longer resolve
 - [Security policy](SECURITY.md)
 
 ## License

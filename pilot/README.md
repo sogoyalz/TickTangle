@@ -11,7 +11,7 @@ The pilot starts with [hand calculations](ORACLE.md) and one paired-CSV receipt.
 | Local storage | `df -Pk TickTangle` reported about 528 million available KiB at this checkpoint. Check the available space again before acquisition. Store authorized inputs outside the Git checkout. |
 | Texas Tech compute | The [account page](https://www.depts.ttu.edu/hpcc/accounts/index.php) describes faculty sponsorship. Sponsorship, allocation and transfer permission remain pending. Local synthetic checks require none of these. |
 
-Use the [provider format](https://php.lobsterdata.com/info/DataStructure.php) for pause, quoting-only and trading-resumption codes. Public artifacts should contain authored fixtures or explicitly permitted aggregates only. The blueprint's [acquisition contract](../docs/design/04_DATASET_GUIDE.md#acquisition-contract-for-development-not-performed-here) controls later intake.
+Use the [provider format](https://php.lobsterdata.com/info/DataStructure.php) for pause, quoting-only and trading-resumption codes. Public artifacts should contain authored fixtures or explicitly permitted aggregates only. The [data acquisition rules](#data-acquisition-rules) control later intake.
 
 ## Receipt command
 
@@ -100,7 +100,7 @@ Both configurations processed 2,110,860 rows, censored five versions, and reprod
 
 ## Nasdaq raw-feed preflight
 
-Checked December 14, 2026. Nasdaq's [archive listing](https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/) and its parent directory show available files without archive-specific terms. The [legacy agreements link](https://www.nasdaqtrader.com/Trader.aspx?id=AgreementsData) and the [redirected agreement portal](https://data.nasdaq.com/agreements_forms_policies_usage_reporting) returned 404. The [current TotalView product URL](https://data.nasdaq.com/databases/NTV) responded but did not expose an archive-specific grant in the fetched page. The [ITCH 5.0 specification](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/NQTVITCHspecification.pdf) was reachable. It is the format reference. These checks did not establish whether local offline research, retention or release of aggregate results is permitted for the December 2025 archive. Seek written confirmation for the intended use under the [acquisition contract](../docs/design/04_DATASET_GUIDE.md#acquisition-contract-for-development-not-performed-here).
+Checked December 14, 2026. Nasdaq's [archive listing](https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/) and its parent directory show available files without archive-specific terms. The [legacy agreements link](https://www.nasdaqtrader.com/Trader.aspx?id=AgreementsData) and the [redirected agreement portal](https://data.nasdaq.com/agreements_forms_policies_usage_reporting) returned 404. The [current TotalView product URL](https://data.nasdaq.com/databases/NTV) responded but did not expose an archive-specific grant in the fetched page. The [ITCH 5.0 specification](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/NQTVITCHspecification.pdf) was reachable. It is the format reference. These checks did not establish whether local offline research, retention or release of aggregate results is permitted for the December 2025 archive. Seek written confirmation for the intended use under the [data acquisition rules](#data-acquisition-rules).
 
 The [archived November 2024 Nasdaq product page](https://web.archive.org/web/20241126174818/https://www.nasdaqtrader.com/Trader.aspx?id=ITCH) describes subscription access to daily files through a secured site or SFTP and lists agreements for starting a feed. The [Nasdaq access guide](https://www.nasdaqtrader.com/content/technicalSupport/specifications/dataproducts/ITCHFTP.pdf) confirms that the SFTP path requires a Historical TotalView-ITCH account. These sources cover the subscriber service. Neither establishes the usage terms of the separately accessible `emi.nasdaq.com` directory or an evaluation exception for the Dec 8 file. The 4 KiB GET stays pending. Ask Nasdaq which terms cover bytes 0–4095 of the exact listed URL for a private parser check. Confirm full-file offline research, retention and publication of aggregate results separately.
 
@@ -109,7 +109,7 @@ The [archived November 2024 Nasdaq product page](https://web.archive.org/web/202
 | Ordinary HEAD on [Dec 8 gzip](https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/S120825-v50.txt.gz) | HTTP 200, content length 8,775,891,119 bytes, advertised byte ranges |
 | HEAD requesting bytes 0–4095 | HTTP 416 with `Content-Range: bytes */0`. This leaves GET range behavior unverified. |
 | Listed Dec 8 `.done` sidecar | Returned 404. No provider digest was verified. |
-| New real-feed body received | None. The prior Dec 9 sketch in the blueprint remains a historical check. |
+| New real-feed body received | None. The prior Dec 9 sketch remains a historical check. |
 
 The local prefix reader accepts at most 256 KiB of compressed input and caps inflation at 4 MiB. It checks the session-start record, lengths for all 22 layouts supported by the native decoder, and timestamp bounds. Its receipt distinguishes a range cut from a complete gzip member. An unfinished member cannot provide a whole-file integrity result. An unsupported frame fails the check. The reader does not reconstruct books, infer throughput from the startup prefix, or establish job counts for the session.
 
@@ -122,7 +122,7 @@ All 14 tests passed, including six new synthetic checks covering the archive hea
 
 ### Verifying an authorized local range
 
-This command reads a saved body and a small JSON record. It never makes a request. Check the [acquisition contract](../docs/design/04_DATASET_GUIDE.md#acquisition-contract-for-development-not-performed-here) first. Verify December 8 before proceeding to December 9. Stop the transfer at the approved byte limit, even if the sender ignores the range. Never store credentials in a record.
+This command reads a saved body and a small JSON record. It never makes a request. Check the [data acquisition rules](#data-acquisition-rules) first. Verify December 8 before proceeding to December 9. Stop the transfer at the approved byte limit, even if the sender ignores the range. Never store credentials in a record.
 
 Use a private UTF-8 JSON object of at most 16 KiB. Keep its SHA-256 independently as RECORD_PIN. The first request is for exactly 4096 compressed bytes. These are the complete fields.
 
@@ -275,3 +275,9 @@ Each generated calendar includes five depth-ten pairs. The same symbol can chang
 The strict nanosecond reader must reject the finer fixture without returning a receipt. The diagnostic retains picosecond literals exactly. The two runs share no rounded timestamps. The scoring comparison uses the original ascending ticker priority with the same assumed 300 ns per accepted row.
 
 The single-pair reader hashes the ASCII lines it consumes, including original line endings, and verifies those bytes against the files after inspection. The five-symbol receipts now include an additional `source_sha256` map of the ten inputs. Each pair of passes must agree on those bytes even if a price edit preserves all order and lifetime summaries. Keep the sources unchanged until completion. Hashes establish local consistency only. These generated examples cannot reproduce the original CSV evidence or retroactively satisfy strict v1.
+
+## Data acquisition rules
+
+1. Check the provider and exchange terms for local research, transfer, derived publication and retention. A public download is not permission to republish. Ask for written clarification if uncertain. Keep raw or reconstructible traces out of Git, public CI and shared storage, and do not bypass access controls.
+2. Record the URL, date, size, terms decision, version, free disk space and maximum bytes. Download manually to private temporary storage. Check the status and size, compute SHA-256, compare the provider checksum if there is one, verify the gzip or ZIP to its end, then rename the file. Your own SHA-256 detects later changes. It does not prove the source is authentic.
+3. Read each raw day once if practical. Keep compact features and a few initialized windows instead of CSV dumps. Keep a manifest for reruns before deleting any local copy. Fix the role of each date before looking at outcomes.

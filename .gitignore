@@ -89,4 +89,5 @@ cmake-build-*/
 /docs/interview.md
 /docs/remediation/BLOCKERS.md
 /docs/remediation/REMAINING_TASKS.md
-/docs/design/TASKS.md
+/docs/design/
+/docs/PROJECT_STATUS.md
