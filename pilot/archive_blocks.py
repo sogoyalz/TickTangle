@@ -69,6 +69,10 @@ def reconstruct(path, source, market, *, begin, end, max_jobs, block_jobs, max_l
     with gzip.open(path, "rb") as archive:
         while prefix := archive.read(2):
             length = int.from_bytes(prefix, "big")
+            if prefix == b"\0\0":
+                stream.update(prefix)
+                require(not archive.read(1), "bytes after the end marker")
+                break
             require(len(prefix) == 2 and 11 <= length <= 50, "invalid message size")
             body = archive.read(length)
             require(len(body) == length, "truncated message")

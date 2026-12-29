@@ -70,6 +70,7 @@ void verify_inventory() {
         ExpectedRecord{'J', 35, administrative},
         ExpectedRecord{'h', 21, administrative},
         ExpectedRecord{'N', 20, administrative},
+        ExpectedRecord{'O', 48, administrative},
         ExpectedRecord{'P', 44, trade},
         ExpectedRecord{'Q', 40, trade},
         ExpectedRecord{'B', 19, trade},
@@ -161,6 +162,12 @@ void verify_session_inventory() {
                     inventory.total_messages,
             "inventory counts did not reconcile");
 
+    const std::string end_marker(2, '\0');
+    require(reconcile(gzip(payload + end_marker)).total_messages == 6,
+            "end-of-session marker changed the inventory");
+    require_no_inventory(gzip(end_marker));
+    require_no_inventory(gzip(payload + end_marker + end_marker));
+    require_no_inventory(gzip(open + end_marker + close));
     require_no_inventory(gzip(open + directory + add));
     require_no_inventory(gzip(directory + close));
     require_no_inventory(gzip(open + add + close));

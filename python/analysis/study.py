@@ -70,6 +70,10 @@ def inspect_source(path, spec, market):
     with gzip.open(path, "rb") as source:
         while prefix := source.read(2):
             size = int.from_bytes(prefix, "big")
+            if prefix == b"\0\0":
+                stream.update(prefix)
+                require(not source.read(1), "bytes after the end marker")
+                break
             require(len(prefix) == 2 and 11 <= size <= 50, "invalid frame")
             body = source.read(size)
             require(len(body) == size, "short frame")

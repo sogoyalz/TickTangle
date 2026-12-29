@@ -49,7 +49,7 @@ int main() {
         return 1;
     }
 
-    for (const auto length : {0u, 10u, 256u, 65535u}) {
+    for (const auto length : {1u, 10u, 256u, 65535u}) {
         FrameReader reader;
         const std::array header{std::byte(length >> 8), std::byte(length & 0xff)};
         try {
@@ -60,6 +60,29 @@ int main() {
             continue;
         }
         std::cerr << "accepted invalid body length " << length << '\n';
+        return 1;
+    }
+
+    // BinaryFILE ends a complete session with a zero-length message.
+    stream.insert(stream.end(), 2, std::byte{0});
+    const std::span<const std::byte> ended{stream};
+    for (std::size_t split = 0; split <= ended.size(); ++split) {
+        FrameReader reader;
+        int emitted = 0;
+        const auto sink = [&](auto) { ++emitted; };
+        reader.consume(ended.first(split), sink);
+        reader.consume(ended.subspan(split), sink);
+        reader.finish();
+        if (emitted != 2) {
+            std::cerr << "end marker changed the frame count at split " << split << '\n';
+            return 1;
+        }
+        try {
+            reader.consume(bytes.first(1), sink);
+        } catch (const std::runtime_error&) {
+            continue;
+        }
+        std::cerr << "accepted bytes after the end marker\n";
         return 1;
     }
 }

@@ -87,11 +87,11 @@ class ItchPrefixTests(unittest.TestCase):
 
     def test_all_layouts_and_partial_headers(self):
         layouts = dict(S=12,R=39,H=25,A=36,F=40,E=31,C=36,X=23,D=19,U=35,P=44,Q=40,B=19,
-                       Y=20,L=26,V=35,W=12,K=28,J=35,h=21,N=20,I=50)
+                       Y=20,L=26,V=35,W=12,K=28,J=35,h=21,N=20,O=48,I=50)
         self.assertEqual(BODY_LENGTHS,layouts)
         stream = START + b"".join(frame(k.encode(),v,10) for k,v in layouts.items())
         receipt = inspect_prefix(gzip.compress(stream))
-        self.assertEqual(receipt["complete_frames"],23)
+        self.assertEqual(receipt["complete_frames"],24)
         self.assertEqual(receipt["displayed_delta_frames"],7)
         self.assertEqual(receipt["complete_frames_sha256"],hashlib.sha256(stream).hexdigest())
         for tail in (b"\0\x33",b"\0\x0b",b"\0\x0c?",b"\0\x13h",

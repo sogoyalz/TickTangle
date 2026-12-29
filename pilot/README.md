@@ -227,7 +227,7 @@ callbacks receive provisional records in source order. Callers must wait for
 successful completion before publishing results or scoring. Session sequence
 and inventory reconciliation belong to the next checkpoint.
 
-The synthetic archive test exercises 4,400 classified records across buffer
+The synthetic archive test exercises 4,600 classified records across buffer
 boundaries, every truncated prefix of a small gzip member, bad CRC32 and
 size fields, unknown message types, and incomplete or wrong-length frames.
 No external feed is needed.

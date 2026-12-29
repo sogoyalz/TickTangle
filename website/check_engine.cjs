@@ -72,6 +72,21 @@ for(const sample of TICK_SAMPLES) {
   for(const [workers,cost] of [[1,300],[2,300],[4,300],[8,300],[2,50],[2,1000]]) testClocks(data,workers,cost);
   assert.throws(()=>TT.decode(raw.subarray(0,-1)),/Incomplete/);
   assert.throws(()=>TT.decode(raw.subarray(0,-14)),/market close/);
+  const marker=Buffer.alloc(2);
+  const ended=TT.decode(Buffer.concat([raw,marker]));
+  assert.deepEqual(ended.events,data.events);
+  testDepth(ended);
+  testClocks(ended,2,300);
+  assert.throws(()=>TT.decode(Buffer.concat([raw,marker,marker])),/after the end marker/);
+  // A Nasdaq direct listing price discovery message must not reject the session.
+  const last=raw.subarray(data.events.at(-1).offset), listing=Buffer.alloc(50);
+  listing.writeUInt16BE(48,0);
+  listing[2]='O'.charCodeAt(0);
+  last.copy(listing,7,7,13);
+  const listed=TT.decode(Buffer.concat([raw.subarray(0,-last.length),listing,last]));
+  assert.equal(listed.events.length,data.events.length+1);
+  assert.deepEqual(listed.versions.length,data.versions.length);
+  testDepth(listed);
   const bad=Buffer.from(raw);
   bad[data.jobs[0].offset+26]=0;
   assert.throws(()=>TT.decode(bad),/Invalid or duplicate add/);

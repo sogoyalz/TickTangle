@@ -4,7 +4,7 @@ The feed tells you what changed. You are not deciding which incoming order shoul
 
 ## Binary contract
 
-For the verified archive framing read an unsigned big-endian two-byte **body length**, then exactly that many bytes, including type. Reject zero, oversize, short reads and mismatches. At zero-based body offsets: type 0, locate 1–2, tracking 3–4, timestamp 5–10. Read the six timestamp bytes explicitly into a wider integer. Do not cast a packed buffer to a C++ struct. Record offset, type and source ordinal on error. EOF mid-length is not clean EOF. MoldUDP64 packets have their own header and block count, not the archive envelope around a whole packet.
+For the verified archive framing read an unsigned big-endian two-byte **body length**, then exactly that many bytes, including type. A zero length is the optional [BinaryFILE](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/binaryfile.pdf) end marker, and nothing may follow it. Reject oversize, short reads and mismatches. At zero-based body offsets: type 0, locate 1–2, tracking 3–4, timestamp 5–10. Read the six timestamp bytes explicitly into a wider integer. Do not cast a packed buffer to a C++ struct. Record offset, type and source ordinal on error. EOF mid-length is not clean EOF. MoldUDP64 packets have their own header and block count, not the archive envelope around a whole packet.
 
 |Body / bytes in 5.0|State transition|Traps|
 |---|---|---|

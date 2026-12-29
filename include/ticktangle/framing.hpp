@@ -15,6 +15,8 @@ public:
     using Sink = std::function<void(std::span<const std::byte>)>;
 
     // The sink borrows each body only for the duration of its call.
+    // A zero length is the BinaryFILE end marker. It emits no frame, and any
+    // later byte is an error. The marker is optional.
     // Discard the reader if parsing or the sink throws.
     void consume(std::span<const std::byte> bytes, const Sink& sink);
 
@@ -32,6 +34,7 @@ private:
     std::size_t length_bytes_read_ = 0;
     std::size_t body_bytes_expected_ = 0;
     std::size_t body_bytes_read_ = 0;
+    bool ended_ = false;
 };
 
 } // namespace ticktangle

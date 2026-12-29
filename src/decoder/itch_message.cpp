@@ -26,6 +26,7 @@ MessageLayout itch_message_layout(std::uint8_t type) {
     case 'J': return {administrative, 35}; // LULD auction collar
     case 'h': return {administrative, 21}; // Operational halt
     case 'N': return {administrative, 20}; // Retail price improvement indicator
+    case 'O': return {administrative, 48}; // Direct listing price discovery
     case 'P': return {trade, 44}; // Non-displayed trade
     case 'Q': return {trade, 40}; // Cross trade
     case 'B': return {trade, 19}; // Broken trade

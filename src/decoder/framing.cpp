@@ -8,11 +8,19 @@ namespace ticktangle {
 
 void FrameReader::consume(std::span<const std::byte> bytes, const Sink& sink) {
     while (!bytes.empty()) {
+        if (ended_) {
+            throw std::runtime_error(describe_error("unexpected bytes after the end marker"));
+        }
         if (length_bytes_read_ < 2) {
             body_bytes_expected_ =
                 (body_bytes_expected_ << 8) | std::to_integer<unsigned>(bytes.front());
             ++length_bytes_read_;
             bytes = bytes.subspan(1);
+            if (length_bytes_read_ == 2 && body_bytes_expected_ == 0) {
+                ended_ = true;
+                length_bytes_read_ = 0;
+                continue;
+            }
             if (length_bytes_read_ == 2 &&
                 (body_bytes_expected_ < itch_header_bytes || body_bytes_expected_ > max_body_bytes)) {
                 throw std::runtime_error(describe_error("invalid ITCH frame body length"));

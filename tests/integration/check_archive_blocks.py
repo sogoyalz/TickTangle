@@ -114,6 +114,20 @@ def known(root):
                          (dict(begin=end),"invalid archive")):
         reject(lambda: blocks.reconstruct(path, source, False, **dict(window, **edit)), reason)
     reject(lambda: blocks.reconstruct(path, source, True, **window), "session markers")
+    raw = gzip.decompress(path.read_bytes())
+    ended = root/"ended"
+    ended.mkdir()
+    for tail, reason in ((b"\0\0", None), (b"\0\0\0", "after the end marker")):
+        copy = ended/path.name
+        copy.write_bytes(gzip.compress(raw+tail, mtime=0))
+        spec = dict(source, sha256=blocks.study.sha(copy), stream_sha256=hashlib.sha256(raw+tail).hexdigest())
+        if reason:
+            reject(lambda: blocks.reconstruct(copy, spec, False, **window), reason)
+            reject(lambda: blocks.study.inspect_source(copy, spec, False), reason)
+        else:
+            assert blocks.reconstruct(copy, spec, False, **window)["blocks"] == expected
+            assert (blocks.study.inspect_source(copy, spec, False)["frames"]
+                    == blocks.study.inspect_source(path, source, False)["frames"])
     for kind in ("sha256","stream_sha256"):
         reject(lambda: blocks.reconstruct(path, dict(source,**{kind:"0"*64}), False, **window), "archive")
     print("Verified full-rank costs, four source contradictions, row failures and resource limits")

@@ -21,6 +21,8 @@ def main():
     session = frame(b"S", b"O") + directory + add + frame(b"S", b"C")
     compressed = gzip.compress(session, mtime=0)
     (output / "session.itch").write_bytes(session)
+    listing = frame(b"O", stock + b"Y" + bytes(28), 1)
+    (output / "ended.itch").write_bytes(session[:-14] + listing + session[-14:] + bytes(2))
     (output / "session.gz").write_bytes(compressed)
     (output / "truncated.gz").write_bytes(compressed[:-1])
     from_dir = Path(__file__).resolve().parents[1]/"integration"

@@ -8,7 +8,7 @@ globalThis.TT = (() => {
     X:[23,'Cancel'], D:[19,'Delete'], U:[35,'Replace'], P:[44,'Trade'], Q:[40,'Cross'],
     h:[21,'Operational halt'], Y:[20,'Short sale restriction'], L:[26,'Participant position'],
     V:[35,'Circuit breaker levels'], W:[12,'Circuit breaker status'], K:[28,'IPO quote'],
-    J:[35,'Price band'], N:[20,'Retail interest'], B:[19,'Broken trade'], I:[50,'Imbalance']
+    J:[35,'Price band'], N:[20,'Retail interest'], O:[48,'Direct listing'], B:[19,'Broken trade'], I:[50,'Imbalance']
   };
   const maxBytes = 3 * 1024 * 1024, maxEvents = 50000;
   function check(condition, reason) {
@@ -248,10 +248,15 @@ globalThis.TT = (() => {
       }
     }
     function parse() {
-      const i=events.length+1;
-      check(i<=maxEvents,'The local viewer supports up to 50,000 messages');
       check(offset+2<=raw.length,'Truncated length');
       const length=view.getUint16(offset), p=offset+2;
+      if(!length && !clip) {
+        check(p===raw.length,'Unexpected bytes after the end marker');
+        offset=p;
+        return;
+      }
+      const i=events.length+1;
+      check(i<=maxEvents,'The local viewer supports up to 50,000 messages');
       check(p+length<=raw.length && length>=11,'Incomplete message');
       const u32=n=>view.getUint32(p+n), id=n=>view.getBigUint64(p+n).toString();
       const char=n=>String.fromCharCode(raw[p+n]);

@@ -73,3 +73,23 @@ jobs:
         run: python3 -B -m unittest discover -s pilot -q
       - name: Python order-book reference tests
         run: python3 -B -m unittest discover -s python/oracle -q
+
+  threads:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build zlib1g-dev clang libclang-rt-dev python3-numpy python3-h5py
+      - name: Build with ThreadSanitizer
+        run: >
+          cmake -S . -B build/tsan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DCMAKE_CXX_COMPILER=clang++ -DPython3_EXECUTABLE=/usr/bin/python3
+          '-DCMAKE_CXX_FLAGS=-fsanitize=thread -Wall -Wextra -Wpedantic -Werror'
+          && cmake --build build/tsan
+      - name: Test the threaded replay
+        run: ctest --test-dir build/tsan --output-on-failure --no-tests=error -R '^replay[.]'
