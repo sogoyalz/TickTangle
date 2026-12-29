@@ -93,3 +93,57 @@ jobs:
           && cmake --build build/tsan
       - name: Test the threaded replay
         run: ctest --test-dir build/tsan --output-on-failure --no-tests=error -R '^replay[.]'
+
+  website:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build zlib1g-dev python3-numpy python3-h5py
+      - name: Build the native references
+        run: |
+          cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE=/usr/bin/python3
+          cmake --build build/web --target replay_rows order_book_trace
+      - name: Compare the browser engine with the native results
+        run: |
+          node website/check_engine.cjs build/web
+          node website/check_rivals.cjs build/web
+          for name in calendar dashboard lab reliability sensitivity shifts timing visibility window; do
+            node "website/check_$name.cjs"
+          done
+      - name: Build the offline page and the site
+        run: |
+          python3 -B website/bundle.py
+          python3 -B website/showcase.py
+      - name: Install the test browsers
+        run: |
+          npm install --no-save --prefix "$RUNNER_TEMP/browsers" playwright@1.64.1
+          "$RUNNER_TEMP/browsers/node_modules/.bin/playwright" install --with-deps chromium firefox webkit
+      - name: Use the pages in three browsers
+        env:
+          NODE_PATH: ${{ runner.temp }}/browsers/node_modules
+        run: |
+          for engine in chromium firefox webkit; do
+            export TICKTANGLE_BROWSER="$engine"
+            node website/check_showcase.cjs
+            for name in browser dashboard_browser loop_browser positions_browser rivals_browser visibility_browser warsaw_browser touch_browser import_recovery; do
+              node "website/check_$name.cjs" website/index.html build/TickTangle.html
+            done
+          done
+
+  mac-app:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and open the packaged replay
+        run: |
+          python3 -B desktop/macos/build.py
+          python3 -B desktop/macos/test_package.py
