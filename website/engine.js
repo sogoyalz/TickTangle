@@ -307,8 +307,10 @@ globalThis.TT = (() => {
           boundary(s,'auction');
         }
       } else if (type==='P') {
-        check(s && stockName(24)===s.padded && 'BS'.includes(char(19)) && u32(20),'Invalid trade');
-        Object.assign(e,{order:id(11),side:char(19),qty:u32(20),price:u32(32),trade:u32(32)});
+        // Trades never change the book. As in the native replay, an unusual one
+        // stays in the feed, without details to show or chart.
+        if (s && stockName(24)===s.padded && 'BS'.includes(char(19)) && u32(20))
+          Object.assign(e,{order:id(11),side:char(19),qty:u32(20),price:u32(32),trade:u32(32)});
       } else if ('AFECXDU'.includes(type)) {
         check(s,'Unknown stock locate');
         const key=id(11), old=s.orders.get(key);

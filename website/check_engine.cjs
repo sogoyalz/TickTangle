@@ -65,6 +65,7 @@ function testClocks(data,workers,cost) {
     actual.forEach((row,i)=>assert.equal(row,expected[i]));
   }
 }
+let oddTrades=0;
 for(const sample of TICK_SAMPLES) {
   const raw=Buffer.from(sample.data,'base64');
   const data=TT.decode(raw);
@@ -87,11 +88,30 @@ for(const sample of TICK_SAMPLES) {
   assert.equal(listed.events.length,data.events.length+1);
   assert.deepEqual(listed.versions.length,data.versions.length);
   testDepth(listed);
+  // Non-displayed trades never touch the book. An unusual one must not reject
+  // the session, and must not reach the chart.
+  const print=data.events.find(e=>e.type==='P');
+  if (print) for (const [at,bytes] of [[1,[255,255]],[19,[88]],[20,[0,0,0,0]],[24,[63]]]) {
+    const odd=Buffer.from(raw);
+    odd.set(bytes,print.offset+2+at);
+    const parsed=TT.decode(odd), record=parsed.events[print.i-1];
+    assert.equal(record.trade,undefined);
+    assert.equal(record.qty,undefined);
+    assert.equal(parsed.jobs.length,data.jobs.length);
+    assert.equal(parsed.versions.length,data.versions.length);
+    testDepth(parsed);
+    testClocks(parsed,2,300);
+    checkChart(parsed.events,parsed.symbols);
+    oddTrades++;
+  }
   const bad=Buffer.from(raw);
   bad[data.jobs[0].offset+26]=0;
   assert.throws(()=>TT.decode(bad),/Invalid or duplicate add/);
   console.log(sample.name,data.jobs.length,'book mutations forward and backward,',data.versions.length,'versions across six settings passed');
 }
+
+assert(oddTrades>0);
+console.log(oddTrades,'unusual trade records matched native replay');
 
 // Existing independently authored histories also include halts, auction
 // boundaries, tied timestamps and randomly interleaved reductions.
